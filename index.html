@@ -153,7 +153,7 @@
   main {
     flex: 1;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 2px;
     background: #22262c;
   }
@@ -168,7 +168,7 @@
   }
 
   .metric-value {
-    font-size: min(22vw, 18vh, 220px);
+    font-size: min(16vw, 18vh, 220px);
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
@@ -194,7 +194,7 @@
       grid-template-columns: 1fr;
     }
     .metric-value {
-      font-size: min(35vw, 22vh, 180px);
+      font-size: min(30vw, 16vh, 160px);
     }
   }
 </style>
@@ -210,6 +210,7 @@
   <div class="buttons">
     <button id="connectBtn">Connect</button>
     <button id="reconnectBtn" disabled>Reconnect</button>
+    <button id="exportBtn" disabled>Export CSV</button>
   </div>
 </header>
 
@@ -232,6 +233,10 @@
   <div class="metric">
     <div id="speed" class="metric-value">--</div>
     <div class="metric-label">Speed (km/h)</div>
+  </div>
+  <div class="metric">
+    <div id="distance" class="metric-value">--</div>
+    <div class="metric-label">Distance (m)</div>
   </div>
 </main>
 
@@ -265,14 +270,31 @@
 
   const CONTROL_COMMAND_TIMEOUT_MS = 4000;
 
+  // Adaptive ERG ramp tuning. The D500's own ERG loop will happily demand
+  // huge torque to hit a target power at near-zero cadence (the "impossible
+  // to start pedaling" feeling) — these control how gently we walk the
+  // requested target toward the goal instead. Feel-tuned, not derived;
+  // adjust after riding with it.
+  const ERG_RAMP_TICK_MS = 1000;
+  const ERG_RAMP_MAX_STEP_W = 10;
+  const ERG_RAMP_DEADBAND_W = 5;
+
+  // Session CSV export: raw Indoor Bike Data notifications arrive at
+  // whatever rate the trainer sends them (D500 is ~1/s but not guaranteed
+  // steady), so samples are bucketed and averaged into fixed 5s rows rather
+  // than exporting the raw notification stream.
+  const SAMPLE_INTERVAL_MS = 5000;
+
   const statusDot = document.getElementById("statusDot");
   const statusLabel = document.getElementById("statusLabel");
   const deviceNameEl = document.getElementById("deviceName");
   const connectBtn = document.getElementById("connectBtn");
   const reconnectBtn = document.getElementById("reconnectBtn");
+  const exportBtn = document.getElementById("exportBtn");
   const powerEl = document.getElementById("power");
   const cadenceEl = document.getElementById("cadence");
   const speedEl = document.getElementById("speed");
+  const distanceEl = document.getElementById("distance");
   const targetPowerInput = document.getElementById("targetPowerInput");
   const setTargetBtn = document.getElementById("setTargetBtn");
   const ergStatusEl = document.getElementById("ergStatus");
@@ -281,6 +303,105 @@
   let indoorBikeCharacteristic = null;
   let controlPointCharacteristic = null;
   let pendingControlCommand = null; // { opcode, resolve, reject, timeoutId }
+
+  // Session distance-so-far. Prefers the device-reported Total Distance
+  // field when the trainer sends it; otherwise integrated client-side from
+  // speed between notifications. Survives a mid-ride BLE reconnect (only
+  // cleared on a fresh Connect), so lastSampleTimeMs is nulled on disconnect
+  // to avoid integrating across the gap once notifications resume.
+  let distanceM = 0;
+  let lastSampleTimeMs = null;
+  let distanceSourceLogged = false;
+  let latestPowerW = null;
+
+  // Adaptive ERG ramp state. ergGoalWatts is what the user asked for;
+  // ergAppliedWatts is what's actually been sent to the trainer and is
+  // walked toward the goal by ergRampTick() while ergRampIntervalId runs.
+  let ergGoalWatts = null;
+  let ergAppliedWatts = null;
+  let ergRampIntervalId = null;
+
+  // Session recording for CSV export. sessionStartMs is set on a fresh
+  // Connect (not Reconnect) so elapsed time and rows survive a mid-ride BLE
+  // drop/reconnect. The bucket accumulates raw samples between 5s flushes;
+  // a flush with no samples (e.g. disconnected) is skipped rather than
+  // writing a row of nulls.
+  let sessionStartMs = null;
+  let sessionSamples = [];
+  let sampleIntervalId = null;
+  let bucketPower = [];
+  let bucketCadence = [];
+  let bucketSpeed = [];
+
+  function average(values) {
+    if (values.length === 0) return null;
+    return values.reduce((sum, v) => sum + v, 0) / values.length;
+  }
+
+  function flushSampleBucket() {
+    if (sessionStartMs === null) return;
+    if (bucketPower.length === 0 && bucketCadence.length === 0 && bucketSpeed.length === 0) {
+      return; // nothing arrived this window (e.g. disconnected) — skip the row
+    }
+    sessionSamples.push({
+      elapsedSeconds: Math.round((performance.now() - sessionStartMs) / 1000),
+      avgPowerW: average(bucketPower),
+      avgCadenceRpm: average(bucketCadence),
+      avgSpeedKmh: average(bucketSpeed),
+      distanceM: distanceM
+    });
+    bucketPower = [];
+    bucketCadence = [];
+    bucketSpeed = [];
+    exportBtn.disabled = false;
+  }
+
+  function resetSessionRecording() {
+    sessionStartMs = performance.now();
+    sessionSamples = [];
+    bucketPower = [];
+    bucketCadence = [];
+    bucketSpeed = [];
+    exportBtn.disabled = true;
+    if (sampleIntervalId === null) {
+      sampleIntervalId = setInterval(flushSampleBucket, SAMPLE_INTERVAL_MS);
+    }
+  }
+
+  function csvEscapeNumber(value, decimals) {
+    return value === null ? "" : value.toFixed(decimals);
+  }
+
+  function exportSessionCsv() {
+    if (sessionSamples.length === 0) return;
+
+    const rows = ["Elapsed (s),Power (W),Cadence (rpm),Speed (km/h),Distance (m)"];
+    for (const sample of sessionSamples) {
+      rows.push([
+        sample.elapsedSeconds,
+        csvEscapeNumber(sample.avgPowerW, 0),
+        csvEscapeNumber(sample.avgCadenceRpm, 1),
+        csvEscapeNumber(sample.avgSpeedKmh, 1),
+        csvEscapeNumber(sample.distanceM, 0)
+      ].join(","));
+    }
+    const csv = rows.join("\n") + "\n";
+
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    a.href = url;
+    a.download = "workout-" + timestamp + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
 
   function setStatus(state, label) {
     statusDot.className = "status-dot " + state;
@@ -291,6 +412,13 @@
     powerEl.textContent = "--";
     cadenceEl.textContent = "--";
     speedEl.textContent = "--";
+  }
+
+  function resetDistanceTracking() {
+    distanceM = 0;
+    lastSampleTimeMs = null;
+    distanceSourceLogged = false;
+    distanceEl.textContent = "0";
   }
 
   // Parses the FTMS Indoor Bike Data characteristic payload (spec 4.9.1).
@@ -326,7 +454,7 @@
     const elapsedTimePresent = (flags & (1 << 11)) !== 0;
     const remainingTimePresent = (flags & (1 << 12)) !== 0;
 
-    const result = { flags, speedKmh: null, cadenceRpm: null, powerW: null };
+    const result = { flags, speedKmh: null, cadenceRpm: null, powerW: null, totalDistanceM: null };
 
     // Bit 0 is inverted: 0 means Instantaneous Speed IS present.
     if (!moreDataBitSet) {
@@ -344,7 +472,9 @@
       offset += 2; // Average Cadence, unused
     }
     if (totalDistancePresent) {
-      offset += 3; // Total Distance is a 24-bit field, unused
+      // 24-bit little-endian field, no native DataView getter for it.
+      result.totalDistanceM = dataView.getUint8(offset) | (dataView.getUint8(offset + 1) << 8) | (dataView.getUint8(offset + 2) << 16);
+      offset += 3;
     }
     if (resistanceLevelPresent) {
       offset += 2; // Resistance Level, unused
@@ -482,20 +612,71 @@
     setErgControlsEnabled(true);
   }
 
+  // Runs periodically while an ERG goal is active. Below goal -> nudge the
+  // requested target up; above goal -> nudge it down; within the deadband,
+  // hold and skip the write. Never requests more than the goal itself.
+  function ergRampTick() {
+    if (ergGoalWatts === null || pendingControlCommand || latestPowerW === null) {
+      return;
+    }
+    const error = ergGoalWatts - latestPowerW;
+    if (Math.abs(error) <= ERG_RAMP_DEADBAND_W) {
+      return;
+    }
+    const step = clamp(error, -ERG_RAMP_MAX_STEP_W, ERG_RAMP_MAX_STEP_W);
+    const next = Math.round(clamp(ergAppliedWatts + step, 0, ergGoalWatts));
+    if (next === ergAppliedWatts) {
+      return;
+    }
+    ergAppliedWatts = next;
+    setTargetPower(ergAppliedWatts)
+      .then(() => {
+        setErgStatus(
+          ergAppliedWatts === ergGoalWatts
+            ? "ERG target: " + ergGoalWatts + "W"
+            : "Ramping to " + ergGoalWatts + "W (now " + ergAppliedWatts + "W)…",
+          ergAppliedWatts === ergGoalWatts ? "ok" : ""
+        );
+      })
+      .catch((err) => {
+        console.error("[FTMS] Ramp step failed:", err);
+      });
+  }
+
+  function stopErgRamp() {
+    if (ergRampIntervalId !== null) {
+      clearInterval(ergRampIntervalId);
+      ergRampIntervalId = null;
+    }
+    ergGoalWatts = null;
+    ergAppliedWatts = null;
+  }
+
   async function onSetTargetClick() {
     const watts = parseInt(targetPowerInput.value, 10);
-    if (!Number.isFinite(watts)) {
+    if (!Number.isFinite(watts) || watts < 0) {
       setErgStatus("Enter a valid wattage", "error");
       return;
     }
+    ergGoalWatts = watts;
+
+    if (ergRampIntervalId !== null) {
+      setErgStatus("Ramping to " + watts + "W (now " + ergAppliedWatts + "W)…");
+      return;
+    }
+
+    const startWatts = latestPowerW !== null ? clamp(Math.round(latestPowerW), 0, watts) : Math.min(watts, 50);
+    ergAppliedWatts = startWatts;
     setTargetBtn.disabled = true;
-    setErgStatus("Setting " + watts + "W…");
+    setErgStatus("Ramping to " + watts + "W (now " + startWatts + "W)…");
     try {
-      await setTargetPower(watts);
-      setErgStatus("ERG target: " + watts + "W", "ok");
+      await setTargetPower(startWatts);
+      ergRampIntervalId = setInterval(ergRampTick, ERG_RAMP_TICK_MS);
     } catch (err) {
-      console.error("[FTMS] Set target power failed:", err);
+      console.error("[FTMS] Initial ERG ramp step failed:", err);
       setErgStatus("Failed: " + err.message, "error");
+      ergGoalWatts = null;
+      ergAppliedWatts = null;
     } finally {
       setTargetBtn.disabled = false;
     }
@@ -504,17 +685,43 @@
   function handleIndoorBikeData(event) {
     const dataView = event.target.value;
     const parsed = parseIndoorBikeData(dataView);
+    const now = performance.now();
 
     console.log(
       "[FTMS] flags=0x" + parsed.flags.toString(16).padStart(4, "0"),
       "power=" + parsed.powerW + "W",
       "cadence=" + parsed.cadenceRpm + "rpm",
-      "speed=" + parsed.speedKmh + "km/h"
+      "speed=" + parsed.speedKmh + "km/h",
+      "totalDistance=" + parsed.totalDistanceM + "m"
     );
+
+    if (parsed.totalDistanceM !== null) {
+      if (!distanceSourceLogged) {
+        console.log("[FTMS] Distance source: device-reported Total Distance field");
+        distanceSourceLogged = true;
+      }
+      distanceM = parsed.totalDistanceM;
+    } else {
+      if (!distanceSourceLogged) {
+        console.log("[FTMS] Distance source: integrated from speed (device does not report Total Distance)");
+        distanceSourceLogged = true;
+      }
+      if (lastSampleTimeMs !== null && parsed.speedKmh !== null) {
+        const dtSeconds = (now - lastSampleTimeMs) / 1000;
+        distanceM += parsed.speedKmh * (1000 / 3600) * dtSeconds;
+      }
+    }
+    lastSampleTimeMs = now;
+    latestPowerW = parsed.powerW;
+
+    if (parsed.powerW !== null) bucketPower.push(parsed.powerW);
+    if (parsed.cadenceRpm !== null) bucketCadence.push(parsed.cadenceRpm);
+    if (parsed.speedKmh !== null) bucketSpeed.push(parsed.speedKmh);
 
     powerEl.textContent = parsed.powerW !== null ? Math.round(parsed.powerW) : "--";
     cadenceEl.textContent = parsed.cadenceRpm !== null ? Math.round(parsed.cadenceRpm) : "--";
     speedEl.textContent = parsed.speedKmh !== null ? parsed.speedKmh.toFixed(1) : "--";
+    distanceEl.textContent = Math.round(distanceM);
   }
 
   function onDisconnected() {
@@ -522,6 +729,9 @@
     reconnectBtn.disabled = false;
     connectBtn.disabled = false;
     resetMetrics();
+    lastSampleTimeMs = null; // pause distance integration; distanceM is kept for reconnect
+    latestPowerW = null;
+    stopErgRamp();
 
     controlPointCharacteristic = null;
     if (pendingControlCommand) {
@@ -568,6 +778,8 @@
         filters: [{ services: [FTMS_SERVICE] }]
       });
       device.addEventListener("gattserverdisconnected", onDisconnected);
+      resetDistanceTracking();
+      resetSessionRecording();
       await connectToDevice(device);
     } catch (err) {
       console.error("[FTMS] Connect failed:", err);
@@ -598,6 +810,7 @@
   connectBtn.addEventListener("click", onConnectClick);
   reconnectBtn.addEventListener("click", onReconnectClick);
   setTargetBtn.addEventListener("click", onSetTargetClick);
+  exportBtn.addEventListener("click", exportSessionCsv);
 
   if (!navigator.bluetooth) {
     setStatus("", "Web Bluetooth unsupported");
