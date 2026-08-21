@@ -13,6 +13,8 @@
     --green: #3ddc84;
     --yellow: #e8c547;
     --red: #e35d5d;
+    --blue: #5ea8e3;
+    --purple: #b98ce8;
   }
 
   * { box-sizing: border-box; }
@@ -153,7 +155,7 @@
   main {
     flex: 1;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 2px;
     background: #22262c;
   }
@@ -180,6 +182,21 @@
     text-transform: uppercase;
     letter-spacing: 0.1em;
     color: var(--dim);
+  }
+
+  /* Elapsed reads as "mm:ss" / "h:mm:ss" — wider than the other tiles'
+     digit-only values, so it needs a smaller cap to avoid overflowing
+     its column. */
+  .metric-value.elapsed {
+    font-size: min(11vw, 16vh, 160px);
+  }
+
+  .metric-chart {
+    width: 100%;
+    max-width: 320px;
+    height: clamp(36px, 8vh, 64px);
+    margin-top: 10px;
+    display: block;
   }
 
   footer {
@@ -223,19 +240,27 @@
 
 <main>
   <div class="metric">
+    <div id="elapsed" class="metric-value elapsed">--:--</div>
+    <div class="metric-label">Elapsed</div>
+  </div>
+  <div class="metric">
     <div id="power" class="metric-value">--</div>
+    <canvas id="powerChart" class="metric-chart"></canvas>
     <div class="metric-label">Power (W)</div>
   </div>
   <div class="metric">
     <div id="cadence" class="metric-value">--</div>
+    <canvas id="cadenceChart" class="metric-chart"></canvas>
     <div class="metric-label">Cadence (rpm)</div>
   </div>
   <div class="metric">
     <div id="speed" class="metric-value">--</div>
+    <canvas id="speedChart" class="metric-chart"></canvas>
     <div class="metric-label">Speed (km/h)</div>
   </div>
   <div class="metric">
     <div id="distance" class="metric-value">--</div>
+    <canvas id="distanceChart" class="metric-chart"></canvas>
     <div class="metric-label">Distance (m)</div>
   </div>
 </main>
@@ -285,12 +310,22 @@
   // than exporting the raw notification stream.
   const SAMPLE_INTERVAL_MS = 5000;
 
+  // Rolling sparkline charts under each metric, windowed to the trailing
+  // 10 minutes. Redrawn both on every notification and on a periodic timer
+  // (CHART_REDRAW_MS) so the window keeps sliding — and old points fall off
+  // the left edge — even if the trainer stops sending updates.
+  const CHART_WINDOW_MS = 10 * 60 * 1000;
+  const CHART_REDRAW_MS = 2000;
+
+  const ELAPSED_TICK_MS = 1000;
+
   const statusDot = document.getElementById("statusDot");
   const statusLabel = document.getElementById("statusLabel");
   const deviceNameEl = document.getElementById("deviceName");
   const connectBtn = document.getElementById("connectBtn");
   const reconnectBtn = document.getElementById("reconnectBtn");
   const exportBtn = document.getElementById("exportBtn");
+  const elapsedEl = document.getElementById("elapsed");
   const powerEl = document.getElementById("power");
   const cadenceEl = document.getElementById("cadence");
   const speedEl = document.getElementById("speed");
@@ -298,6 +333,10 @@
   const targetPowerInput = document.getElementById("targetPowerInput");
   const setTargetBtn = document.getElementById("setTargetBtn");
   const ergStatusEl = document.getElementById("ergStatus");
+  const powerChartEl = document.getElementById("powerChart");
+  const cadenceChartEl = document.getElementById("cadenceChart");
+  const speedChartEl = document.getElementById("speedChart");
+  const distanceChartEl = document.getElementById("distanceChart");
 
   let device = null;
   let indoorBikeCharacteristic = null;
@@ -333,6 +372,14 @@
   let bucketCadence = [];
   let bucketSpeed = [];
 
+  // Sparkline history: raw {t, v} samples (t = performance.now()) per
+  // metric, trimmed to the trailing CHART_WINDOW_MS. Kept across a
+  // reconnect (like distanceM) and only cleared on a fresh Connect.
+  let powerHistory = [];
+  let cadenceHistory = [];
+  let speedHistory = [];
+  let distanceHistory = [];
+
   function average(values) {
     if (values.length === 0) return null;
     return values.reduce((sum, v) => sum + v, 0) / values.length;
@@ -366,6 +413,25 @@
     if (sampleIntervalId === null) {
       sampleIntervalId = setInterval(flushSampleBucket, SAMPLE_INTERVAL_MS);
     }
+    updateElapsedDisplay();
+  }
+
+  function formatElapsed(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return hours > 0
+      ? hours + ":" + pad(minutes) + ":" + pad(seconds)
+      : minutes + ":" + pad(seconds);
+  }
+
+  // Elapsed is session time-so-far, same clock as the CSV's elapsedSeconds
+  // column: it keeps running through a mid-ride BLE reconnect and is only
+  // reset by a fresh Connect (sessionStartMs, set in resetSessionRecording).
+  function updateElapsedDisplay() {
+    elapsedEl.textContent = sessionStartMs === null ? "--:--" : formatElapsed(performance.now() - sessionStartMs);
   }
 
   function csvEscapeNumber(value, decimals) {
@@ -419,6 +485,92 @@
     lastSampleTimeMs = null;
     distanceSourceLogged = false;
     distanceEl.textContent = "0";
+  }
+
+  function resetChartHistory() {
+    powerHistory = [];
+    cadenceHistory = [];
+    speedHistory = [];
+    distanceHistory = [];
+    updateCharts();
+  }
+
+  function pushHistorySample(history, value) {
+    if (value === null || value === undefined) return;
+    history.push({ t: performance.now(), v: value });
+  }
+
+  function trimHistory(history) {
+    const cutoff = performance.now() - CHART_WINDOW_MS;
+    let dropCount = 0;
+    while (dropCount < history.length && history[dropCount].t < cutoff) {
+      dropCount++;
+    }
+    if (dropCount > 0) history.splice(0, dropCount);
+  }
+
+  // Draws a minimal single-line sparkline of `history` into `canvas`,
+  // scaled to the canvas's CSS size (resized to match on every draw so it
+  // stays crisp across window/layout changes) and auto-ranged to the
+  // min/max of the values currently in the window.
+  function drawSparkline(canvas, history, color) {
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    if (cssWidth === 0 || cssHeight === 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.round(cssWidth * dpr);
+    const pixelHeight = Math.round(cssHeight * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+    if (history.length < 2) return;
+
+    let min = Infinity;
+    let max = -Infinity;
+    for (const p of history) {
+      if (p.v < min) min = p.v;
+      if (p.v > max) max = p.v;
+    }
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const pad = (max - min) * 0.1;
+    min -= pad;
+    max += pad;
+
+    const windowStart = performance.now() - CHART_WINDOW_MS;
+    const lineHeight = 2;
+
+    ctx.beginPath();
+    history.forEach((p, i) => {
+      const x = ((p.t - windowStart) / CHART_WINDOW_MS) * cssWidth;
+      const y = cssHeight - lineHeight / 2 - ((p.v - min) / (max - min)) * (cssHeight - lineHeight);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineHeight;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  function updateCharts() {
+    trimHistory(powerHistory);
+    trimHistory(cadenceHistory);
+    trimHistory(speedHistory);
+    trimHistory(distanceHistory);
+    const rootStyle = getComputedStyle(document.documentElement);
+    drawSparkline(powerChartEl, powerHistory, rootStyle.getPropertyValue("--green").trim());
+    drawSparkline(cadenceChartEl, cadenceHistory, rootStyle.getPropertyValue("--yellow").trim());
+    drawSparkline(speedChartEl, speedHistory, rootStyle.getPropertyValue("--blue").trim());
+    drawSparkline(distanceChartEl, distanceHistory, rootStyle.getPropertyValue("--purple").trim());
   }
 
   // Parses the FTMS Indoor Bike Data characteristic payload (spec 4.9.1).
@@ -722,6 +874,12 @@
     cadenceEl.textContent = parsed.cadenceRpm !== null ? Math.round(parsed.cadenceRpm) : "--";
     speedEl.textContent = parsed.speedKmh !== null ? parsed.speedKmh.toFixed(1) : "--";
     distanceEl.textContent = Math.round(distanceM);
+
+    pushHistorySample(powerHistory, parsed.powerW);
+    pushHistorySample(cadenceHistory, parsed.cadenceRpm);
+    pushHistorySample(speedHistory, parsed.speedKmh);
+    pushHistorySample(distanceHistory, distanceM);
+    updateCharts();
   }
 
   function onDisconnected() {
@@ -780,6 +938,7 @@
       device.addEventListener("gattserverdisconnected", onDisconnected);
       resetDistanceTracking();
       resetSessionRecording();
+      resetChartHistory();
       await connectToDevice(device);
     } catch (err) {
       console.error("[FTMS] Connect failed:", err);
@@ -811,6 +970,9 @@
   reconnectBtn.addEventListener("click", onReconnectClick);
   setTargetBtn.addEventListener("click", onSetTargetClick);
   exportBtn.addEventListener("click", exportSessionCsv);
+
+  setInterval(updateCharts, CHART_REDRAW_MS);
+  setInterval(updateElapsedDisplay, ELAPSED_TICK_MS);
 
   if (!navigator.bluetooth) {
     setStatus("", "Web Bluetooth unsupported");
