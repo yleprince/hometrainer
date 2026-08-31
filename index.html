@@ -90,6 +90,40 @@
     gap: 10px;
   }
 
+  .export-menu-wrap {
+    position: relative;
+  }
+
+  .export-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid #2c313a;
+    border-radius: 8px;
+    overflow: hidden;
+    min-width: 170px;
+    z-index: 10;
+  }
+
+  .export-menu[hidden] {
+    display: none;
+  }
+
+  .export-menu button {
+    border: none;
+    border-radius: 0;
+    text-align: left;
+    background: transparent;
+  }
+
+  .export-menu button:hover:not(:disabled) {
+    background: #1c2027;
+    border-color: transparent;
+  }
+
   button {
     font-size: 1rem;
     padding: 10px 20px;
@@ -227,7 +261,13 @@
   <div class="buttons">
     <button id="connectBtn">Connect</button>
     <button id="reconnectBtn" disabled>Reconnect</button>
-    <button id="exportBtn" disabled>Export CSV</button>
+    <div class="export-menu-wrap">
+      <button id="exportBtn" disabled>Export &#9662;</button>
+      <div id="exportMenu" class="export-menu" hidden>
+        <button id="exportCsvBtn" type="button">CSV</button>
+        <button id="exportTcxBtn" type="button">TCX (Strava)</button>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -325,6 +365,9 @@
   const connectBtn = document.getElementById("connectBtn");
   const reconnectBtn = document.getElementById("reconnectBtn");
   const exportBtn = document.getElementById("exportBtn");
+  const exportMenu = document.getElementById("exportMenu");
+  const exportCsvBtn = document.getElementById("exportCsvBtn");
+  const exportTcxBtn = document.getElementById("exportTcxBtn");
   const elapsedEl = document.getElementById("elapsed");
   const powerEl = document.getElementById("power");
   const cadenceEl = document.getElementById("cadence");
@@ -366,6 +409,7 @@
   // a flush with no samples (e.g. disconnected) is skipped rather than
   // writing a row of nulls.
   let sessionStartMs = null;
+  let sessionStartDate = null;
   let sessionSamples = [];
   let sampleIntervalId = null;
   let bucketPower = [];
@@ -405,11 +449,13 @@
 
   function resetSessionRecording() {
     sessionStartMs = performance.now();
+    sessionStartDate = new Date();
     sessionSamples = [];
     bucketPower = [];
     bucketCadence = [];
     bucketSpeed = [];
     exportBtn.disabled = true;
+    setExportMenuOpen(false);
     if (sampleIntervalId === null) {
       sampleIntervalId = setInterval(flushSampleBucket, SAMPLE_INTERVAL_MS);
     }
@@ -438,9 +484,23 @@
     return value === null ? "" : value.toFixed(decimals);
   }
 
-  function exportSessionCsv() {
-    if (sessionSamples.length === 0) return;
+  function sessionFilenameStamp() {
+    return (sessionStartDate || new Date()).toISOString().replace(/[:.]/g, "-");
+  }
 
+  function downloadFile(content, mimeType, filename) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function buildSessionCsv() {
     const rows = ["Elapsed (s),Power (W),Cadence (rpm),Speed (km/h),Distance (m)"];
     for (const sample of sessionSamples) {
       rows.push([
@@ -451,18 +511,72 @@
         csvEscapeNumber(sample.distanceM, 0)
       ].join(","));
     }
-    const csv = rows.join("\n") + "\n";
+    return rows.join("\n") + "\n";
+  }
 
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    a.href = url;
-    a.download = "workout-" + timestamp + ".csv";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  function exportSessionCsv() {
+    if (sessionSamples.length === 0) return;
+    downloadFile(buildSessionCsv(), "text/csv", "workout-" + sessionFilenameStamp() + ".csv");
+  }
+
+  // TCX (Garmin Training Center XML) — an indoor-trainer-friendly format:
+  // unlike GPX it doesn't require GPS coordinates, and Strava reads its
+  // native Cadence element plus the TPX extension's Watts/Speed directly.
+  function xmlIsoTime(date) {
+    return date.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+
+  function buildSessionTcx() {
+    const last = sessionSamples[sessionSamples.length - 1];
+    const startIso = xmlIsoTime(sessionStartDate);
+    const lines = [];
+    lines.push('<?xml version="1.0" encoding="UTF-8"?>');
+    lines.push('<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:ns3="http://www.garmin.com/xmlschemas/ActivityExtension/v2" xsi:schemaLocation="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2 http://www.garmin.com/xmlschemas/TrainingCenterDatabasev2.xsd">');
+    lines.push("  <Activities>");
+    lines.push('    <Activity Sport="Biking">');
+    lines.push("      <Id>" + startIso + "</Id>");
+    lines.push('      <Lap StartTime="' + startIso + '">');
+    lines.push("        <TotalTimeSeconds>" + last.elapsedSeconds + "</TotalTimeSeconds>");
+    lines.push("        <DistanceMeters>" + Math.round(last.distanceM) + "</DistanceMeters>");
+    lines.push("        <Calories>0</Calories>");
+    lines.push("        <Intensity>Active</Intensity>");
+    lines.push("        <TriggerMethod>Manual</TriggerMethod>");
+    lines.push("        <Track>");
+    for (const sample of sessionSamples) {
+      const t = new Date(sessionStartDate.getTime() + sample.elapsedSeconds * 1000);
+      lines.push("          <Trackpoint>");
+      lines.push("            <Time>" + xmlIsoTime(t) + "</Time>");
+      lines.push("            <DistanceMeters>" + Math.round(sample.distanceM) + "</DistanceMeters>");
+      if (sample.avgCadenceRpm !== null) {
+        lines.push("            <Cadence>" + clamp(Math.round(sample.avgCadenceRpm), 0, 254) + "</Cadence>");
+      }
+      lines.push("            <Extensions>");
+      lines.push("              <ns3:TPX>");
+      if (sample.avgSpeedKmh !== null) {
+        lines.push("                <ns3:Speed>" + (sample.avgSpeedKmh / 3.6).toFixed(3) + "</ns3:Speed>");
+      }
+      if (sample.avgPowerW !== null) {
+        lines.push("                <ns3:Watts>" + Math.round(Math.max(0, sample.avgPowerW)) + "</ns3:Watts>");
+      }
+      lines.push("              </ns3:TPX>");
+      lines.push("            </Extensions>");
+      lines.push("          </Trackpoint>");
+    }
+    lines.push("        </Track>");
+    lines.push("      </Lap>");
+    lines.push("    </Activity>");
+    lines.push("  </Activities>");
+    lines.push("</TrainingCenterDatabase>");
+    return lines.join("\n") + "\n";
+  }
+
+  function exportSessionTcx() {
+    if (sessionSamples.length === 0) return;
+    downloadFile(buildSessionTcx(), "application/vnd.garmin.tcx+xml", "workout-" + sessionFilenameStamp() + ".tcx");
+  }
+
+  function setExportMenuOpen(open) {
+    exportMenu.hidden = !open;
   }
 
   function clamp(value, min, max) {
@@ -969,7 +1083,20 @@
   connectBtn.addEventListener("click", onConnectClick);
   reconnectBtn.addEventListener("click", onReconnectClick);
   setTargetBtn.addEventListener("click", onSetTargetClick);
-  exportBtn.addEventListener("click", exportSessionCsv);
+
+  exportBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setExportMenuOpen(exportMenu.hidden);
+  });
+  exportCsvBtn.addEventListener("click", () => {
+    exportSessionCsv();
+    setExportMenuOpen(false);
+  });
+  exportTcxBtn.addEventListener("click", () => {
+    exportSessionTcx();
+    setExportMenuOpen(false);
+  });
+  document.addEventListener("click", () => setExportMenuOpen(false));
 
   setInterval(updateCharts, CHART_REDRAW_MS);
   setInterval(updateElapsedDisplay, ELAPSED_TICK_MS);
