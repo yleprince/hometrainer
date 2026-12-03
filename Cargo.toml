@@ -10,6 +10,7 @@ axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["cookie"] }
 cookie = "0.18.3"
 getrandom = "0.4.3"
+roxmltree = "0.21.2"
 serde = { version = "1.0.229", features = ["derive"] }
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }

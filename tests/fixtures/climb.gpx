@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="hometrainer tests" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>Sample climb</name></metadata>
+  <trk>
+    <name>Track name (unused: metadata wins)</name>
+    <trkseg>
+      <trkpt lat="48.0000" lon="-3.0"><ele>100</ele></trkpt>
+      <trkpt lat="48.0009" lon="-3.0"><ele>105</ele></trkpt>
+      <trkpt lat="48.0018" lon="-3.0"><ele>110</ele></trkpt>
+      <trkpt lat="48.0027" lon="-3.0"><ele>115</ele></trkpt>
+      <trkpt lat="48.0036" lon="-3.0"><ele>120</ele></trkpt>
+      <trkpt lat="48.0045" lon="-3.0"><ele>125</ele></trkpt>
+      <trkpt lat="48.0054" lon="-3.0"><ele>130</ele></trkpt>
+      <trkpt lat="48.0063" lon="-3.0"><ele>135</ele></trkpt>
+      <trkpt lat="48.0072" lon="-3.0"><ele>140</ele></trkpt>
+      <trkpt lat="48.0081" lon="-3.0"><ele>145</ele></trkpt>
+      <trkpt lat="48.0090" lon="-3.0"><ele>150</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

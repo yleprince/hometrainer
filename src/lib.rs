@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 mod pages;
 mod render;
+pub mod route;
 mod settings;
 
 use std::sync::Arc;
