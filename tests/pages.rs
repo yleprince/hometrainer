@@ -3,9 +3,12 @@ use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+mod common;
+
 #[tokio::test]
 async fn home_renders_the_base_layout() {
-    let response = hometrainer::app()
+    let response = common::app()
+        .await
         .oneshot(Request::get("/").body(Body::empty()).unwrap())
         .await
         .unwrap();
@@ -25,7 +28,8 @@ async fn home_renders_the_base_layout() {
 
 #[tokio::test]
 async fn serves_vendored_htmx() {
-    let response = hometrainer::app()
+    let response = common::app()
+        .await
         .oneshot(
             Request::get("/static/vendor/htmx.min.js")
                 .body(Body::empty())

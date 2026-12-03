@@ -7,6 +7,8 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src src
 COPY templates templates
+COPY migrations migrations
+COPY build.rs ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked \
@@ -22,6 +24,8 @@ COPY scripts/fetch-tools.sh scripts/
 RUN ./scripts/fetch-tools.sh
 COPY styles/app.css styles/
 COPY templates templates
+COPY migrations migrations
+COPY build.rs ./
 COPY static static
 RUN .tools/tailwindcss --input styles/app.css --output static/css/app.css --minify
 

@@ -1,6 +1,6 @@
 use std::io::IsTerminal;
 
-use hometrainer::Config;
+use hometrainer::{AppState, Config};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -29,11 +29,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         env!("CARGO_PKG_VERSION"),
     );
 
+    let db = match hometrainer::db::connect(&config.database_url).await {
+        Ok(db) => db,
+        Err(err) => {
+            tracing::error!("cannot open database {}: {err}", config.database_url);
+            std::process::exit(1);
+        }
+    };
+    tracing::info!("database ready");
+
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    axum::serve(listener, hometrainer::app())
+    let state = AppState::new(db.clone(), config);
+    axum::serve(listener, hometrainer::app(state))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    db.close().await;
     tracing::info!("stopped");
     Ok(())
 }
