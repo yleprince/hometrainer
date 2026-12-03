@@ -1,50 +1,40 @@
 # Personal Cycling Training Tool
 
 ## Overview
-A personal training tool for a Van Rysel D500 smart trainer. Browser-based app only (no native mobile app). Explicitly NOT a Zwift-style app — no virtual shifting, no Zwift Click/Cog support.
+A training tool for a Van Rysel D500 smart trainer, growing into a small multi-user, self-hosted app: ride along a virtual journey (e.g. Paris → Brest) on a Leaflet map, structured ERG workouts, ride history and a personal dashboard. Browser app only (no native app). Explicitly NOT a Zwift clone — no virtual shifting, no Zwift Click/Cog support.
+
+**The full product/technical spec lives in [docs/SPEC.md](docs/SPEC.md) — read it before working on v2 features.** This file holds the constraints and current status.
 
 ## Hardware
-- Trainer: Van Rysel D500 smart trainer
-- Connectivity: Bluetooth FTMS (Fitness Machine Service) — open standard, no reverse engineering needed
-- Zwift Click/Cog integration: out of scope (proprietary/encrypted protocol, unnecessary for this use case)
+- Trainer: Van Rysel D500, Bluetooth FTMS (Fitness Machine Service) — open standard, no reverse engineering.
+- Heart rate: **deferred.** The user's Garmin Instinct 2 likely broadcasts HR over ANT+ only (browsers can't read ANT+). Keep a nullable `hr` column so a standard BLE HR strap (service `0x180D`) can be added later.
 
-## Architecture
-1. **Browser app** (Chrome/Edge only — Web Bluetooth is unsupported in Safari on macOS/iOS)
-   - Runs on a laptop or Android tablet next to the bike (not an iPad)
-   - Connects directly to the trainer via Web Bluetooth (`navigator.bluetooth`)
-   - Subscribes to the FTMS Indoor Bike Data characteristic for live power/cadence/speed
-   - Writes to the FTMS Control Point characteristic to set ERG targets / simulated grade
-   - Buffers live samples locally in IndexedDB during a ride (resilience against network drops)
-2. **Home server** (existing self-hosted Ubuntu server, LAN only — no internet exposure needed for this project)
-   - Small backend API + database (SQLite is enough to start)
-   - Receives completed session uploads from the browser app over the local network
-   - Serves a history/dashboard view
+## Architecture (target, see spec)
+- **Clients:** Android phone and laptop, both full riders, in Chrome/Edge (Web Bluetooth). Mobile first. No iOS/Safari.
+- **Backend:** Rust (axum, sqlx/SQLite, askama templates, argon2, cookie sessions). Server-rendered pages + htmx; JSON only where JS needs it (ride upload, live position, chart data). Live tracking over SSE.
+- **Frontend:** Tailwind v4 standalone CLI + daisyUI 5 compiled in the Docker build. **No Node/npm.** Plain ES modules for BLE / ride / map; Leaflet + OSM tiles; ECharts for dashboards.
+- **Deploy:** `docker-compose.yml` on the Ubuntu server (app + nightly SQLite backup container). Public internet through Nginx Proxy Manager **running on another host** (HTTPS terminated there; SSE needs `proxy_buffering off;`).
+- **Accounts:** multi-user via admin invite links only (no open signup). Login rate limited (public server).
 
 ## Key technical constraints
 - Web Bluetooth requires HTTPS (or `localhost`) and pairing must be triggered by a real user click — no auto-connect on page load.
-- FTMS Control Point requires a "request control" op code handshake before it accepts target-power/grade commands; the trainer replies with a status notification. Confirmed on the D500: Request Control (`0x00`) followed by Start/Resume (`0x07`) is required before Set Target Power (`0x05`) is accepted — done once per connection in `acquireControl()`.
+- FTMS Control Point requires a "request control" handshake. Confirmed on the D500: Request Control (`0x00`) then Start/Resume (`0x07`) is required before Set Target Power (`0x05`) is accepted — done once per connection in `acquireControl()`.
 - Control Point commands must be sent one at a time — write, then wait for the matching `0x80` response indication (or timeout), before sending the next op code.
-- BLE connections drop if the device sleeps or the tab is backgrounded — need a manual reconnect path; don't assume the connection survives an entire unattended ride.
-
-## Feature scope
-- Live dashboard: power, cadence, speed
-- Structured workouts: step-based (duration + target power), client-side scheduler pushes new ERG targets at each transition
-- Ride history: logged to the home server, with a dashboard for review
+- SIM mode = Set Indoor Bike Simulation Parameters (`0x11`: wind sint16 0.001 m/s, grade sint16 0.01 %, Crr uint8 0.0001, Cw uint8 0.01 kg/m). SIM and ERG are mutually exclusive on the trainer: stop any ERG ramp before sending SIM.
+- BLE connections drop if the device sleeps or the tab is backgrounded — keep a manual reconnect path, and hold a Screen Wake Lock during rides (re-acquire on `visibilitychange`).
 
 ## Explicitly out of scope
-- Zwift Click / Cog virtual shifting support
+- Zwift Click / Cog virtual shifting
 - iOS/Safari support (Web Bluetooth unavailable)
-- Internet-facing access to the home server (LAN only is sufficient)
+- Strava API integration (sharing is a generated PNG via the Web Share API + FIT/TCX download)
 
-## Suggested build order
-1. ✅ Live read-only telemetry (FTMS notifications) — validates the BLE pipeline
-2. ✅ Control Point writes — confirm a fixed ERG target actually changes trainer resistance
-3. Workout scheduler on top of that
-4. IndexedDB buffering + home-server logging + history dashboard
+## Git
+- `main` is the real branch. Keep its history **linear**: rebase or fast-forward only, never merge commits.
+- The v1 commit sequence is in [docs/COMMIT_PLAN.md](docs/COMMIT_PLAN.md).
 
 ## Status
-- Single-file app: [index.html](index.html) — no build step, no dependencies.
-- Phase 1 (telemetry) and Phase 2 (ERG control) are implemented and confirmed working against a real D500.
-  - Phase 1: connects via `navigator.bluetooth`, subscribes to Indoor Bike Data, parses flags-driven payload for speed/cadence/power.
-  - Phase 2: subscribes to the Control Point characteristic, runs the request-control/start-resume handshake on connect, and exposes a manual ERG target-power input wired to Set Target Power (`0x05`).
-- Next up: Phase 3, the step-based workout scheduler (duration + target power steps, auto-advancing ERG targets) on top of the existing `setTargetPower()`/`sendControlPointCommand()` plumbing.
+- Current code: single-file prototype [index.html](index.html) — no build step, no dependencies. It will be rewritten into the v2 app, reusing its FTMS code.
+  - ✅ Phase 1: live telemetry (Indoor Bike Data) — confirmed on a real D500.
+  - ✅ Phase 2: ERG control (`0x05`) with an adaptive ramp — confirmed on a real D500.
+  - 🧪 **Spike 0 (in progress):** SIM mode. `index.html` reads the Fitness Machine Feature characteristic (`0x2ACC`, shows whether "indoor bike simulation" is advertised) and has a SIM grade input + presets sending `0x11`; also holds a Screen Wake Lock. **Needs a real-ride test**: does the resistance change with grade, and does the Wake Lock keep the Android screen on?
+- Next: v1 per the spec roadmap — Rust skeleton + docker compose + login, GPX journey, SIM ride screen with live avatar, post-ride journey progress.
