@@ -6,10 +6,10 @@ use tower::ServiceExt;
 mod common;
 
 #[tokio::test]
-async fn home_renders_the_base_layout() {
+async fn login_page_renders_the_base_layout() {
     let response = common::app()
         .await
-        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .oneshot(Request::get("/login").body(Body::empty()).unwrap())
         .await
         .unwrap();
 

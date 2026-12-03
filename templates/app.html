@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{#- Layout for logged-in pages: needs a `user: CurrentUser` field. -#}
+
+{% block nav %}
+<div class="dropdown dropdown-end">
+  <div tabindex="0" role="button" class="btn btn-ghost btn-sm">{{ user.username }}</div>
+  <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 mt-2 w-44 p-2 shadow">
+    <li>
+      <form method="post" action="/logout">
+        <button type="submit" class="w-full text-left">Log out</button>
+      </form>
+    </li>
+  </ul>
+</div>
+{% endblock %}

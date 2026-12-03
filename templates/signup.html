@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Create your account · Hometrainer{% endblock %}
+
+{% block content %}
+<div class="card bg-base-100 shadow mt-8">
+  <form method="post" action="/invite/{{ token }}" class="card-body gap-4">
+    <h1 class="card-title">Create your account</h1>
+    {% if let Some(error) = error %}
+    <div role="alert" class="alert alert-error alert-soft">{{ error }}</div>
+    {% endif %}
+    <label class="floating-label">
+      <span>Username</span>
+      <input name="username" value="{{ username }}" placeholder="Username" class="input w-full"
+             autocomplete="username" autocapitalize="none" spellcheck="false"
+             minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" required autofocus>
+    </label>
+    <label class="floating-label">
+      <span>Password</span>
+      <input name="password" type="password" placeholder="Password (8+ characters)" class="input w-full"
+             autocomplete="new-password" minlength="8" maxlength="128" required>
+    </label>
+    <label class="floating-label">
+      <span>Confirm password</span>
+      <input name="password_confirm" type="password" placeholder="Confirm password" class="input w-full"
+             autocomplete="new-password" minlength="8" maxlength="128" required>
+    </label>
+    <button type="submit" class="btn btn-primary">Create account</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,4 +1,5 @@
 use std::io::IsTerminal;
+use std::net::SocketAddr;
 
 use hometrainer::{AppState, Config};
 use tracing_subscriber::EnvFilter;
@@ -38,9 +39,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     tracing::info!("database ready");
 
+    match hometrainer::auth::invite::ensure_bootstrap(&db).await {
+        Ok(Some(token)) => tracing::warn!(
+            "no account yet: create the admin account at {}/invite/{token}",
+            config.base_url
+        ),
+        Ok(None) => {}
+        Err(err) => {
+            tracing::error!("cannot create the bootstrap invite: {err}");
+            std::process::exit(1);
+        }
+    }
+
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     let state = AppState::new(db.clone(), config);
-    axum::serve(listener, hometrainer::app(state))
+    let app = hometrainer::app(state).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 

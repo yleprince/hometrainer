@@ -1,11 +1,13 @@
 //! Home trainer web app: journeys, rides and workouts for a Van Rysel D500 (FTMS).
 
+pub mod auth;
 pub mod config;
 pub mod db;
 mod pages;
 mod render;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -14,16 +16,22 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
+use auth::rate_limit::RateLimiter;
 pub use config::Config;
 
 /// Directory served under `/static` (compiled CSS, vendored JS), relative to the working directory.
 const STATIC_DIR: &str = "static";
+
+/// Failed logins allowed per client IP and per username, per window.
+const LOGIN_MAX_FAILURES: u32 = 10;
+const LOGIN_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 /// Shared by every request handler.
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
     pub config: Arc<Config>,
+    pub login_limiter: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -31,6 +39,7 @@ impl AppState {
         Self {
             db,
             config: Arc::new(config),
+            login_limiter: Arc::new(RateLimiter::new(LOGIN_MAX_FAILURES, LOGIN_WINDOW)),
         }
     }
 }
@@ -40,6 +49,7 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(pages::home))
         .route("/healthz", get(healthz))
+        .merge(auth::routes::router())
         .nest_service("/static", ServeDir::new(STATIC_DIR))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
