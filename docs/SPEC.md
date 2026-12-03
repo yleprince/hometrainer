@@ -116,7 +116,7 @@ Sent grade = `real_grade × sim_difficulty`, clamped to ±15 %. It's sent only w
 
 **Spike 0, before any code: confirm the D500 supports SIM mode.** In the prototype (`prototype/index.html`), read the Fitness Machine Feature characteristic (`0x2ACC`) and check the "Indoor Bike Simulation Parameters supported" bit. Then send `0x11` with a few grades and feel the resistance change. Also check that Wake Lock keeps the phone awake. **If SIM isn't supported, the journey ride falls back to ERG/free ride + physics.**
 
-*Results (real D500, Android Chrome):* simulation is advertised in `0x2ACC` (targets: resistance, power, indoor bike simulation, spin down; data: avg speed, cadence, power). Wake Lock keeps the screen on. Whether the resistance follows the `0x11` grade is still to be confirmed; it only matters from v1 commit 12.
+*Results (real D500, Android Chrome):* simulation is advertised in `0x2ACC` (targets: resistance, power, indoor bike simulation, spin down; data: avg speed, cadence, power). Wake Lock keeps the screen on. The resistance follows the `0x11` grade presets: **SIM mode confirmed, no fallback needed.**
 
 **v1: Journey + live map (the chosen MVP)**
 1. Skeleton: axum + askama + htmx + Tailwind/daisyUI + SQLite migrations + docker compose + backup container + login (bootstrap admin invite).
