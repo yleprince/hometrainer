@@ -7,6 +7,7 @@ A training tool for a Van Rysel D500 smart trainer, growing into a small multi-u
 
 ## Hardware
 - Trainer: Van Rysel D500, Bluetooth FTMS (Fitness Machine Service) — open standard, no reverse engineering.
+- D500 Fitness Machine Feature (`0x2ACC`), read on the real trainer: **targets** resistance, power, indoor bike simulation, spin down; **data** avg speed, cadence, power. Nothing else is advertised (no distance, no HR, no elapsed time), so distance and time stay computed client-side.
 - Heart rate: **deferred.** The user's Garmin Instinct 2 likely broadcasts HR over ANT+ only (browsers can't read ANT+). Keep a nullable `hr` column so a standard BLE HR strap (service `0x180D`) can be added later.
 
 ## Architecture (target, see spec)
@@ -36,5 +37,8 @@ A training tool for a Van Rysel D500 smart trainer, growing into a small multi-u
 - Current code: single-file prototype [index.html](index.html) — no build step, no dependencies. It will be rewritten into the v2 app, reusing its FTMS code.
   - ✅ Phase 1: live telemetry (Indoor Bike Data) — confirmed on a real D500.
   - ✅ Phase 2: ERG control (`0x05`) with an adaptive ramp — confirmed on a real D500.
-  - 🧪 **Spike 0 (in progress):** SIM mode. `index.html` reads the Fitness Machine Feature characteristic (`0x2ACC`, shows whether "indoor bike simulation" is advertised) and has a SIM grade input + presets sending `0x11`; also holds a Screen Wake Lock. **Needs a real-ride test**: does the resistance change with grade, and does the Wake Lock keep the Android screen on?
+  - 🧪 **Spike 0 (mostly done):** SIM mode. `index.html` reads the Fitness Machine Feature characteristic (`0x2ACC`) and has a SIM grade input + presets sending `0x11`; also holds a Screen Wake Lock. Real-ride results:
+    - ✅ Indoor bike simulation is advertised by the D500.
+    - ✅ Screen Wake Lock keeps the Android screen on during a ride.
+    - ❓ Not reported yet: does the resistance actually change with the grade buttons? If not, commit 12 uses the fallback in [docs/COMMIT_PLAN.md](docs/COMMIT_PLAN.md).
 - Next: v1 per the spec roadmap — Rust skeleton + docker compose + login, GPX journey, SIM ride screen with live avatar, post-ride journey progress.
