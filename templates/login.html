@@ -4,22 +4,22 @@
 
 {% block content %}
 <div class="card bg-base-100 shadow mt-8">
-  <form method="post" action="/login" class="card-body gap-4">
+  <form method="post" action="/login" class="card-body gap-2">
     <h1 class="card-title">Log in</h1>
     {% if let Some(error) = error %}
     <div role="alert" class="alert alert-error alert-soft">{{ error }}</div>
     {% endif %}
-    <label class="floating-label">
-      <span>Username</span>
-      <input name="username" value="{{ username }}" placeholder="Username" class="input w-full"
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Username</legend>
+      <input name="username" value="{{ username }}" class="input w-full"
              autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
-    </label>
-    <label class="floating-label">
-      <span>Password</span>
-      <input name="password" type="password" placeholder="Password" class="input w-full"
+    </fieldset>
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Password</legend>
+      <input name="password" type="password" class="input w-full"
              autocomplete="current-password" required>
-    </label>
-    <button type="submit" class="btn btn-primary">Log in</button>
+    </fieldset>
+    <button type="submit" class="btn btn-primary mt-2">Log in</button>
   </form>
 </div>
 {% endblock %}

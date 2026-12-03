@@ -5,6 +5,7 @@ pub mod config;
 pub mod db;
 mod pages;
 mod render;
+mod settings;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +51,7 @@ pub fn app(state: AppState) -> Router {
         .route("/", get(pages::home))
         .route("/healthz", get(healthz))
         .merge(auth::routes::router())
+        .merge(settings::router())
         .nest_service("/static", ServeDir::new(STATIC_DIR))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

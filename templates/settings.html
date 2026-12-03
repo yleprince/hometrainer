@@ -1,0 +1,64 @@
+{% extends "app.html" %}
+
+{% block title %}Settings · Hometrainer{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Settings</h1>
+<div class="card bg-base-100 shadow">
+  <div class="card-body">
+    <h2 class="card-title">Profile</h2>
+    {% block form %}
+    <form method="post" action="/settings" hx-post="/settings" hx-target="this" hx-swap="outerHTML"
+          class="flex flex-col gap-2">
+      {% if saved %}
+      <div role="status" class="alert alert-success alert-soft">Saved.</div>
+      {% endif %}
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Your weight</legend>
+        <label class="input w-full {% if errors.weight_kg.is_some() %}input-error{% endif %}">
+          <input name="weight_kg" type="number" inputmode="decimal" step="0.1" min="30" max="250"
+                 value="{{ form.weight_kg }}" placeholder="e.g. 72.5">
+          <span class="label">kg</span>
+        </label>
+        {% if let Some(error) = errors.weight_kg %}<p class="label text-error">{{ error }}</p>
+        {% else %}<p class="label">Sets your virtual speed on climbs.</p>{% endif %}
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Bike weight</legend>
+        <label class="input w-full {% if errors.bike_weight_kg.is_some() %}input-error{% endif %}">
+          <input name="bike_weight_kg" type="number" inputmode="decimal" step="0.1" min="3" max="40"
+                 value="{{ form.bike_weight_kg }}" required>
+          <span class="label">kg</span>
+        </label>
+        {% if let Some(error) = errors.bike_weight_kg %}<p class="label text-error">{{ error }}</p>{% endif %}
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">FTP</legend>
+        <label class="input w-full {% if errors.ftp_w.is_some() %}input-error{% endif %}">
+          <input name="ftp_w" type="number" inputmode="numeric" step="1" min="50" max="700"
+                 value="{{ form.ftp_w }}" placeholder="e.g. 230">
+          <span class="label">W</span>
+        </label>
+        {% if let Some(error) = errors.ftp_w %}<p class="label text-error">{{ error }}</p>
+        {% else %}<p class="label">Functional threshold power, for workouts and training load.</p>{% endif %}
+      </fieldset>
+
+      <fieldset class="fieldset">
+        <legend class="fieldset-legend">Trainer difficulty: <output>{{ form.sim_difficulty }}</output> %</legend>
+        <input name="sim_difficulty" type="range" min="0" max="100" step="5" value="{{ form.sim_difficulty }}"
+               class="range range-primary w-full"
+               oninput="this.closest('fieldset').querySelector('output').value = this.value">
+        {% if let Some(error) = errors.sim_difficulty %}<p class="label text-error">{{ error }}</p>
+        {% else %}<p class="label whitespace-normal">How much of each climb's grade the trainer applies.
+          100 % feels the real slope; your speed on the map always uses the real grade.</p>{% endif %}
+      </fieldset>
+
+      <button type="submit" class="btn btn-primary mt-2">Save</button>
+    </form>
+    {% endblock %}
+  </div>
+</div>
+{% endblock %}
