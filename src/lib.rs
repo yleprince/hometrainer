@@ -52,6 +52,7 @@ impl AppState {
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/", get(pages::home))
+        .route("/trainer", get(pages::trainer))
         .route("/healthz", get(healthz))
         .merge(auth::routes::router())
         .merge(settings::router())

@@ -1,0 +1,78 @@
+{% extends "app.html" %}
+
+{% block title %}Trainer check · Hometrainer{% endblock %}
+{% block head %}<script type="module" src="/static/js/pages/trainer.js"></script>{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-1">Trainer check</h1>
+<p class="text-sm opacity-70 mb-4">Connect your smart trainer and try its controls. Needs Chrome or Edge (Web Bluetooth).</p>
+
+<div id="trainer" class="flex flex-col gap-4">
+  <div class="card bg-base-100 shadow">
+    <div class="card-body gap-3">
+      <div class="flex items-center gap-2">
+        <span data-status-dot class="status status-neutral"></span>
+        <span data-status class="font-semibold grow">Disconnected</span>
+        <span data-device class="text-sm opacity-70"></span>
+      </div>
+      <div class="flex gap-2">
+        <button data-connect type="button" class="btn btn-primary grow">Connect trainer</button>
+        <button data-reconnect type="button" class="btn grow" disabled>Reconnect</button>
+      </div>
+      <p data-features class="text-sm opacity-70 empty:hidden"></p>
+      <p data-wake-lock class="text-sm opacity-70 empty:hidden"></p>
+    </div>
+  </div>
+
+  <div class="stats bg-base-100 shadow w-full">
+    <div class="stat place-items-center">
+      <div class="stat-title">Power</div>
+      <div class="stat-value"><span data-power>--</span></div>
+      <div class="stat-desc">W</div>
+    </div>
+    <div class="stat place-items-center">
+      <div class="stat-title">Cadence</div>
+      <div class="stat-value"><span data-cadence>--</span></div>
+      <div class="stat-desc">rpm</div>
+    </div>
+    <div class="stat place-items-center">
+      <div class="stat-title">Speed</div>
+      <div class="stat-value"><span data-speed>--</span></div>
+      <div class="stat-desc">km/h (trainer)</div>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow">
+    <form data-sim-form class="card-body gap-2">
+      <h2 class="card-title">SIM mode (grade)</h2>
+      <div class="flex flex-wrap gap-2">
+        {% for grade in ["-5", "-2", "0", "2", "5", "8", "12"] %}
+        <button type="button" data-grade="{{ grade }}" class="btn btn-sm" disabled>{{ grade }} %</button>
+        {% endfor %}
+      </div>
+      <div class="join w-full">
+        <label class="input join-item grow">
+          <input data-grade-input type="number" step="0.5" min="-10" max="20" value="0" disabled>
+          <span class="label">%</span>
+        </label>
+        <button type="submit" class="btn join-item" disabled>Send grade</button>
+      </div>
+      <p data-sim-status class="text-sm min-h-5"></p>
+    </form>
+  </div>
+
+  <div class="card bg-base-100 shadow">
+    <form data-erg-form class="card-body gap-2">
+      <h2 class="card-title">ERG mode (target power)</h2>
+      <div class="join w-full">
+        <label class="input join-item grow">
+          <input data-erg-input type="number" step="5" min="0" max="1000" value="150" disabled>
+          <span class="label">W</span>
+        </label>
+        <button type="submit" class="btn join-item" disabled>Set target</button>
+      </div>
+      <p data-erg-status class="text-sm min-h-5"></p>
+    </form>
+  </div>
+</div>
+{% endblock %}

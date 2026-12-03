@@ -40,3 +40,26 @@ async fn serves_vendored_htmx() {
 
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn trainer_check_page_loads_the_ble_module() {
+    let state = common::state().await;
+    let app = hometrainer::app(state.clone());
+    common::create_user(&state, "alice", "velo-velo").await;
+    let cookie = common::login(&app, "alice", "velo-velo").await;
+
+    let page = common::get(&app, "/trainer", Some(&cookie)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(r#"src="/static/js/pages/trainer.js""#));
+    for module in ["/static/js/pages/trainer.js", "/static/js/ble/ftms.js"] {
+        assert_eq!(
+            common::get(&app, module, None).await.status,
+            StatusCode::OK,
+            "{module}"
+        );
+    }
+    assert_eq!(
+        common::get(&app, "/trainer", None).await.status,
+        StatusCode::SEE_OTHER
+    );
+}

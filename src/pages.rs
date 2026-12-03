@@ -16,6 +16,17 @@ struct Home {
     active: Option<JourneySummary>,
 }
 
+#[derive(Template)]
+#[template(path = "trainer.html")]
+struct Trainer {
+    user: CurrentUser,
+}
+
+/// Connect the trainer and try SIM and ERG (a debugging aid for the BLE modules).
+pub async fn trainer(user: CurrentUser) -> Response {
+    render(&Trainer { user })
+}
+
 pub async fn home(State(state): State<AppState>, user: CurrentUser) -> Response {
     match user_journeys(&state.db, user.id).await {
         Ok(journeys) => render(&Home {
