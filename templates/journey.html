@@ -1,0 +1,39 @@
+{% extends "app.html" %}
+
+{% block title %}{{ journey.name }} · Hometrainer{% endblock %}
+{% block head %}{% include "leaflet.html" %}
+<script type="module" src="/static/js/pages/journey.js"></script>{% endblock %}
+{% block main_width %}max-w-4xl{% endblock %}
+
+{% block content %}
+<div class="flex flex-wrap items-center gap-2 mb-4">
+  <h1 class="text-2xl font-bold grow">{{ journey.name }}</h1>
+  {% if journey.active %}
+  <span class="badge badge-primary">Active</span>
+  {% else %}
+  <form method="post" action="/journeys/{{ journey.id }}/activate">
+    <button type="submit" class="btn btn-sm">Set active</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="stats stats-horizontal bg-base-100 shadow w-full mb-4">
+  <div class="stat">
+    <div class="stat-title">Distance</div>
+    <div class="stat-value text-2xl">{{ journey.km() }} km</div>
+  </div>
+  <div class="stat">
+    <div class="stat-title">Climbing</div>
+    <div class="stat-value text-2xl">{{ journey.gain() }} m</div>
+  </div>
+</div>
+
+<div id="journey" data-route-url="/api/journeys/{{ journey.id }}/route"
+     class="card bg-base-100 shadow overflow-hidden">
+  <div data-map class="h-[55vh] min-h-72 w-full z-0"></div>
+  <div class="p-3">
+    <div data-readout class="text-sm opacity-70 h-5 mb-1">Hover the profile to find a point on the map.</div>
+    <canvas data-profile class="w-full h-28 block touch-none"></canvas>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "app.html" %}
+
+{% block title %}Journeys · Hometrainer{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Journeys</h1>
+
+{% if journeys.is_empty() %}
+<p class="mb-4">No journey yet. Upload a GPX route (with elevation) to ride along it.</p>
+{% else %}
+<ul class="list bg-base-100 rounded-box shadow mb-6">
+  {% for journey in journeys %}
+  <li class="list-row items-center">
+    <div class="list-col-grow">
+      <a href="/journeys/{{ journey.id }}" class="link link-hover font-semibold">{{ journey.name }}</a>
+      <div class="text-sm opacity-70">{{ journey.km() }} km · {{ journey.gain() }} m climbing</div>
+    </div>
+    {% if journey.active %}
+    <span class="badge badge-primary">Active</span>
+    {% else %}
+    <form method="post" action="/journeys/{{ journey.id }}/activate">
+      <button type="submit" class="btn btn-sm btn-ghost">Set active</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<div class="card bg-base-100 shadow">
+  <form method="post" action="/journeys" enctype="multipart/form-data" class="card-body gap-2">
+    <h2 class="card-title">New journey</h2>
+    {% if let Some(error) = error %}
+    <div role="alert" class="alert alert-error alert-soft">{{ error }}</div>
+    {% endif %}
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">GPX file</legend>
+      <input name="gpx" type="file" accept=".gpx,application/gpx+xml" class="file-input w-full" required>
+      <p class="label whitespace-normal">A track or route with elevation, e.g. exported from a route planner.</p>
+    </fieldset>
+    <fieldset class="fieldset">
+      <legend class="fieldset-legend">Name</legend>
+      <input name="name" value="{{ name }}" maxlength="100" class="input w-full" placeholder="Optional: the GPX name is used">
+    </fieldset>
+    <button type="submit" class="btn btn-primary mt-2">Upload</button>
+  </form>
+</div>
+{% endblock %}

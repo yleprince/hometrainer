@@ -29,7 +29,17 @@ async fn file_database_is_created_in_wal_mode_with_foreign_keys() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(tables, ["invites", "sessions", "users"]);
+    assert_eq!(
+        tables,
+        [
+            "invites",
+            "journey_members",
+            "journey_points",
+            "journeys",
+            "sessions",
+            "users"
+        ]
+    );
 }
 
 #[tokio::test]

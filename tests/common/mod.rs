@@ -97,3 +97,66 @@ pub async fn login(app: &Router, username: &str, password: &str) -> String {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     response.session_cookie()
 }
+
+/// POSTs a `multipart/form-data` body: `(field, file name, content)`; text fields have no
+/// file name.
+pub async fn post_multipart(
+    app: &Router,
+    uri: &str,
+    fields: &[(&str, Option<&str>, &[u8])],
+    cookie: Option<&str>,
+) -> TestResponse {
+    const BOUNDARY: &str = "----hometrainer-test-boundary";
+    let mut body = Vec::new();
+    for (name, file_name, content) in fields {
+        body.extend(format!("--{BOUNDARY}\r\n").as_bytes());
+        match file_name {
+            Some(file_name) => body.extend(
+                format!(
+                    "Content-Disposition: form-data; name=\"{name}\"; filename=\"{file_name}\"\r\n\
+                     Content-Type: application/gpx+xml\r\n\r\n"
+                )
+                .as_bytes(),
+            ),
+            None => body.extend(
+                format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+            ),
+        }
+        body.extend(*content);
+        body.extend(b"\r\n");
+    }
+    body.extend(format!("--{BOUNDARY}--\r\n").as_bytes());
+
+    let mut request = Request::post(uri).header(
+        header::CONTENT_TYPE,
+        format!("multipart/form-data; boundary={BOUNDARY}"),
+    );
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    send(app, request.body(Body::from(body)).unwrap()).await
+}
+
+/// The sample GPX: 1 km climbing at 5 %, named "Sample climb".
+pub const CLIMB_GPX: &[u8] = include_bytes!("../fixtures/climb.gpx");
+
+/// Uploads the sample GPX as `user` and returns the new journey id.
+pub async fn upload_climb(app: &Router, cookie: &str, name: &str) -> i64 {
+    let response = post_multipart(
+        app,
+        "/journeys",
+        &[
+            ("name", None, name.as_bytes()),
+            ("gpx", Some("climb.gpx"), CLIMB_GPX),
+        ],
+        Some(cookie),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    response
+        .location()
+        .strip_prefix("/journeys/")
+        .unwrap()
+        .parse()
+        .unwrap()
+}

@@ -4,9 +4,15 @@
 <div class="card bg-base-100 shadow">
   <div class="card-body">
     <h1 class="card-title">Hi {{ user.username }}</h1>
-    <p>Journeys, rides and workouts for your smart trainer. The ride screen is on its way.</p>
+    {% if let Some(journey) = active %}
+    <p>Your journey: <a href="/journeys/{{ journey.id }}" class="link font-semibold">{{ journey.name }}</a>
+      ({{ journey.km() }} km).</p>
+    {% else %}
+    <p>Upload a GPX route to start a journey.</p>
+    {% endif %}
     <div class="card-actions justify-end">
       <a href="/settings" class="btn btn-sm">Settings</a>
+      <a href="/journeys" class="btn btn-sm btn-primary">Journeys</a>
     </div>
   </div>
 </div>

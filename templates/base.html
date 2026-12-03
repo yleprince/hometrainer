@@ -8,16 +8,19 @@
   {#- htmx swaps 422 (a form shown back with its errors) like a success. -#}
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
   <script src="/static/vendor/htmx.min.js" defer></script>
+  {% block head %}{% endblock %}
 </head>
 <body class="min-h-dvh bg-base-200 text-base-content">
+  {% block body %}
   <header class="navbar bg-base-100 shadow-sm px-4">
     <div class="flex-1">
       <a href="/" class="text-lg font-bold">Hometrainer</a>
     </div>
     <div class="flex-none">{% block nav %}{% endblock %}</div>
   </header>
-  <main class="mx-auto w-full max-w-xl p-4">
+  <main class="mx-auto w-full {% block main_width %}max-w-xl{% endblock %} p-4">
     {% block content %}{% endblock %}
   </main>
+  {% endblock %}
 </body>
 </html>
