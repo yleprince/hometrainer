@@ -1,0 +1,11 @@
+/* Tailwind v4 + daisyUI 5, built by the standalone CLI (`just css`). No Node/npm. */
+@import "tailwindcss" source(none);
+
+/* Only scan what can contain class names. */
+@source "../templates";
+@source "../static/js";
+
+/* Downloaded by scripts/fetch-tools.sh (pinned version, not committed). */
+@plugin "./vendor/daisyui.mjs" {
+  themes: light --default, dark --prefersdark;
+}

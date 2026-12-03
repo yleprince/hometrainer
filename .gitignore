@@ -2,3 +2,6 @@
 /data
 /backups
 .env
+/.tools
+/styles/vendor
+/static/css/app.css

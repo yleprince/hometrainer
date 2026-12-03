@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Hometrainer{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+</head>
+<body class="min-h-dvh bg-base-200 text-base-content">
+  <header class="navbar bg-base-100 shadow-sm px-4">
+    <div class="flex-1">
+      <a href="/" class="text-lg font-bold">Hometrainer</a>
+    </div>
+    <div class="flex-none">{% block nav %}{% endblock %}</div>
+  </header>
+  <main class="mx-auto w-full max-w-xl p-4">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
