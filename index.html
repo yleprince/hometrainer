@@ -186,6 +186,21 @@
     color: var(--green);
   }
 
+  .grade-presets {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .grade-presets button {
+    padding: 10px 14px;
+    min-width: 48px;
+  }
+
+  .diag-bar {
+    padding: 8px 24px;
+  }
+
   main {
     flex: 1;
     display: grid;
@@ -278,6 +293,27 @@
   <span id="ergStatus" class="erg-status"></span>
 </div>
 
+<div class="erg-bar">
+  <label for="gradeInput">SIM grade (%)</label>
+  <input type="number" id="gradeInput" min="-10" max="20" step="0.5" value="0" disabled>
+  <button id="setGradeBtn" disabled>Set Grade</button>
+  <span class="grade-presets">
+    <button type="button" class="grade-preset" data-grade="-2" disabled>-2</button>
+    <button type="button" class="grade-preset" data-grade="0" disabled>0</button>
+    <button type="button" class="grade-preset" data-grade="2" disabled>2</button>
+    <button type="button" class="grade-preset" data-grade="4" disabled>4</button>
+    <button type="button" class="grade-preset" data-grade="6" disabled>6</button>
+    <button type="button" class="grade-preset" data-grade="8" disabled>8</button>
+    <button type="button" class="grade-preset" data-grade="10" disabled>10</button>
+  </span>
+  <span id="simStatus" class="erg-status"></span>
+</div>
+
+<div class="erg-bar diag-bar">
+  <span id="featureInfo" class="erg-status">Trainer features: connect to read</span>
+  <span id="wakeLockStatus" class="erg-status"></span>
+</div>
+
 <main>
   <div class="metric">
     <div id="elapsed" class="metric-value elapsed">--:--</div>
@@ -318,12 +354,39 @@
   const FTMS_SERVICE = "fitness_machine";
   const INDOOR_BIKE_DATA_CHARACTERISTIC = "indoor_bike_data";
   const CONTROL_POINT_CHARACTERISTIC = "fitness_machine_control_point";
+  const FITNESS_MACHINE_FEATURE_CHARACTERISTIC = 0x2acc;
 
   // FTMS Control Point op codes (spec 4.16).
   const OPCODE_REQUEST_CONTROL = 0x00;
   const OPCODE_SET_TARGET_POWER = 0x05;
   const OPCODE_START_RESUME = 0x07;
+  const OPCODE_SET_INDOOR_BIKE_SIMULATION = 0x11;
   const OPCODE_RESPONSE_CODE = 0x80;
+
+  // Fitness Machine Feature characteristic (spec 4.3): two little-endian
+  // uint32 bitfields. Bit names in order, used only for the diagnostic
+  // readout so the SIM-mode spike can see what the D500 advertises.
+  const MACHINE_FEATURE_BITS = [
+    "avg speed", "cadence", "total distance", "inclination", "elevation gain",
+    "pace", "step count", "resistance level", "stride count", "expended energy",
+    "heart rate", "metabolic equivalent", "elapsed time", "remaining time",
+    "power", "force on belt", "user data retention"
+  ];
+  const TARGET_SETTING_BITS = [
+    "speed", "inclination", "resistance", "power", "heart rate",
+    "expended energy", "step number", "stride number", "distance",
+    "training time", "2 HR zones", "3 HR zones", "5 HR zones",
+    "indoor bike simulation", "wheel circumference", "spin down", "cadence"
+  ];
+  const TARGET_BIT_INDOOR_BIKE_SIMULATION = 13;
+
+  // Indoor Bike Simulation defaults (op 0x11). Grade is the only thing the
+  // spike varies; Crr/Cw are typical road-bike values (Zwift-like Cw).
+  const SIM_WIND_SPEED_MPS = 0;
+  const SIM_CRR = 0.004;
+  const SIM_CW_KG_PER_M = 0.51;
+  const SIM_GRADE_MIN_PERCENT = -10;
+  const SIM_GRADE_MAX_PERCENT = 20;
 
   const RESULT_CODE_LABELS = {
     0x01: "Success",
@@ -376,6 +439,12 @@
   const targetPowerInput = document.getElementById("targetPowerInput");
   const setTargetBtn = document.getElementById("setTargetBtn");
   const ergStatusEl = document.getElementById("ergStatus");
+  const gradeInput = document.getElementById("gradeInput");
+  const setGradeBtn = document.getElementById("setGradeBtn");
+  const gradePresetBtns = Array.from(document.querySelectorAll(".grade-preset"));
+  const simStatusEl = document.getElementById("simStatus");
+  const featureInfoEl = document.getElementById("featureInfo");
+  const wakeLockStatusEl = document.getElementById("wakeLockStatus");
   const powerChartEl = document.getElementById("powerChart");
   const cadenceChartEl = document.getElementById("cadenceChart");
   const speedChartEl = document.getElementById("speedChart");
@@ -402,6 +471,11 @@
   let ergGoalWatts = null;
   let ergAppliedWatts = null;
   let ergRampIntervalId = null;
+
+  // Screen Wake Lock: Android dims/sleeps the screen mid-ride, which drops
+  // the BLE link. Re-acquired when the tab becomes visible again because
+  // the browser releases it automatically on hide.
+  let wakeLock = null;
 
   // Session recording for CSV export. sessionStartMs is set on a fresh
   // Connect (not Reconnect) so elapsed time and rows survive a mid-ride BLE
@@ -780,9 +854,22 @@
     ergStatusEl.className = "erg-status" + (kind ? " " + kind : "");
   }
 
-  function setErgControlsEnabled(enabled) {
+  function setSimStatus(text, kind) {
+    simStatusEl.textContent = text;
+    simStatusEl.className = "erg-status" + (kind ? " " + kind : "");
+  }
+
+  function setWakeLockStatus(text, kind) {
+    wakeLockStatusEl.textContent = text;
+    wakeLockStatusEl.className = "erg-status" + (kind ? " " + kind : "");
+  }
+
+  function setControlsEnabled(enabled) {
     targetPowerInput.disabled = !enabled;
     setTargetBtn.disabled = !enabled;
+    gradeInput.disabled = !enabled;
+    setGradeBtn.disabled = !enabled;
+    gradePresetBtns.forEach((btn) => { btn.disabled = !enabled; });
   }
 
   // Sends one Control Point op code and waits for the matching indication
@@ -861,6 +948,100 @@
     return sendControlPointCommand(OPCODE_SET_TARGET_POWER, Array.from(new Uint8Array(buf)));
   }
 
+  // Op 0x11 payload (spec 4.16.2.18): wind speed sint16 (0.001 m/s),
+  // grade sint16 (0.01 %), Crr uint8 (0.0001), Cw uint8 (0.01 kg/m).
+  function setIndoorBikeSimulation(gradePercent) {
+    const buf = new ArrayBuffer(6);
+    const view = new DataView(buf);
+    view.setInt16(0, Math.round(SIM_WIND_SPEED_MPS * 1000), true);
+    view.setInt16(2, Math.round(gradePercent * 100), true);
+    view.setUint8(4, Math.round(SIM_CRR * 10000));
+    view.setUint8(5, Math.round(SIM_CW_KG_PER_M * 100));
+    return sendControlPointCommand(OPCODE_SET_INDOOR_BIKE_SIMULATION, Array.from(new Uint8Array(buf)));
+  }
+
+  function setBitNames(bitfield, names) {
+    return names.filter((_, bit) => (bitfield & (1 << bit)) !== 0);
+  }
+
+  // Diagnostic only: logs and displays what the trainer advertises. A
+  // missing SIM bit is reported but doesn't block trying op 0x11 anyway,
+  // since some trainers accept commands they don't advertise.
+  async function readMachineFeatures(gattServer) {
+    const service = await gattServer.getPrimaryService(FTMS_SERVICE);
+    const characteristic = await service.getCharacteristic(FITNESS_MACHINE_FEATURE_CHARACTERISTIC);
+    const view = await characteristic.readValue();
+    const machineBits = view.getUint32(0, true);
+    const targetBits = view.byteLength >= 8 ? view.getUint32(4, true) : 0;
+    const machineNames = setBitNames(machineBits, MACHINE_FEATURE_BITS);
+    const targetNames = setBitNames(targetBits, TARGET_SETTING_BITS);
+    const simSupported = (targetBits & (1 << TARGET_BIT_INDOOR_BIKE_SIMULATION)) !== 0;
+
+    console.log(
+      "[FTMS] Machine features=0x" + machineBits.toString(16).padStart(8, "0"), machineNames,
+      "Target settings=0x" + targetBits.toString(16).padStart(8, "0"), targetNames
+    );
+
+    featureInfoEl.textContent =
+      "SIM mode " + (simSupported ? "advertised ✓" : "NOT advertised") +
+      " — targets: " + (targetNames.join(", ") || "none") +
+      " — data: " + (machineNames.join(", ") || "none");
+    featureInfoEl.className = "erg-status " + (simSupported ? "ok" : "error");
+  }
+
+  // A running ERG ramp step may still be in flight when the user switches
+  // to SIM; wait for it rather than failing with "already in flight".
+  async function waitForControlIdle() {
+    const deadline = performance.now() + CONTROL_COMMAND_TIMEOUT_MS;
+    while (pendingControlCommand && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  async function applyGrade(gradePercent) {
+    if (!Number.isFinite(gradePercent)) {
+      setSimStatus("Enter a valid grade", "error");
+      return;
+    }
+    const grade = clamp(gradePercent, SIM_GRADE_MIN_PERCENT, SIM_GRADE_MAX_PERCENT);
+    gradeInput.value = grade;
+
+    // SIM and ERG are mutually exclusive on the trainer: stop the ERG ramp
+    // so it doesn't immediately overwrite the simulation with a power target.
+    if (ergGoalWatts !== null) {
+      stopErgRamp();
+      setErgStatus("ERG off (SIM mode)");
+    }
+
+    setSimStatus("Sending grade " + grade + "%…");
+    try {
+      await waitForControlIdle();
+      await setIndoorBikeSimulation(grade);
+      setSimStatus("SIM grade " + (grade > 0 ? "+" : "") + grade + "% accepted", "ok");
+    } catch (err) {
+      console.error("[FTMS] Set Indoor Bike Simulation failed:", err);
+      setSimStatus("SIM failed: " + err.message, "error");
+    }
+  }
+
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator)) {
+      setWakeLockStatus("Wake Lock API unsupported", "error");
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      setWakeLockStatus("Screen kept awake", "ok");
+      wakeLock.addEventListener("release", () => {
+        wakeLock = null;
+        setWakeLockStatus("Screen wake lock released");
+      });
+    } catch (err) {
+      console.error("[WakeLock] Request failed:", err);
+      setWakeLockStatus("Wake lock failed: " + err.message, "error");
+    }
+  }
+
   async function subscribeToControlPoint(gattServer) {
     const service = await gattServer.getPrimaryService(FTMS_SERVICE);
     controlPointCharacteristic = await service.getCharacteristic(CONTROL_POINT_CHARACTERISTIC);
@@ -875,7 +1056,7 @@
     await requestControl();
     await startOrResume();
     setErgStatus("Control acquired", "ok");
-    setErgControlsEnabled(true);
+    setControlsEnabled(true);
   }
 
   // Runs periodically while an ERG goal is active. Below goal -> nudge the
@@ -925,6 +1106,7 @@
       return;
     }
     ergGoalWatts = watts;
+    setSimStatus(""); // a power target takes the trainer out of SIM mode
 
     if (ergRampIntervalId !== null) {
       setErgStatus("Ramping to " + watts + "W (now " + ergAppliedWatts + "W)…");
@@ -1011,8 +1193,9 @@
       pendingControlCommand.reject(new Error("Disconnected"));
       pendingControlCommand = null;
     }
-    setErgControlsEnabled(false);
+    setControlsEnabled(false);
     setErgStatus("");
+    setSimStatus("");
   }
 
   async function subscribeToIndoorBikeData(gattServer) {
@@ -1035,6 +1218,18 @@
     deviceNameEl.textContent = bleDevice.name || "";
     connectBtn.disabled = true;
     reconnectBtn.disabled = true;
+
+    if (!wakeLock) {
+      requestWakeLock();
+    }
+
+    try {
+      await readMachineFeatures(gattServer);
+    } catch (err) {
+      console.error("[FTMS] Failed to read Fitness Machine Feature:", err);
+      featureInfoEl.textContent = "Could not read trainer features: " + err.message;
+      featureInfoEl.className = "erg-status error";
+    }
 
     try {
       await acquireControl();
@@ -1083,6 +1278,16 @@
   connectBtn.addEventListener("click", onConnectClick);
   reconnectBtn.addEventListener("click", onReconnectClick);
   setTargetBtn.addEventListener("click", onSetTargetClick);
+  setGradeBtn.addEventListener("click", () => applyGrade(parseFloat(gradeInput.value)));
+  gradePresetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => applyGrade(parseFloat(btn.dataset.grade)));
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && !wakeLock && device && device.gatt.connected) {
+      requestWakeLock();
+    }
+  });
 
   exportBtn.addEventListener("click", (event) => {
     event.stopPropagation();
