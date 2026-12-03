@@ -29,7 +29,7 @@ A training tool for a Van Rysel D500 smart trainer, growing into a small multi-u
 - Strava API integration (sharing is a generated PNG via the Web Share API + FIT/TCX download)
 
 ## Git
-- `main` is the real branch. Keep its history **linear**: rebase or fast-forward only, never merge commits.
+- `master` is the real branch. Keep its history **linear**: rebase or fast-forward only, never merge commits.
 - The v1 commit sequence is in [docs/COMMIT_PLAN.md](docs/COMMIT_PLAN.md).
 
 ## Status

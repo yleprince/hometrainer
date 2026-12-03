@@ -4,7 +4,7 @@ Companion to [SPEC.md](SPEC.md). Rules for every v1 commit:
 - it builds and passes `cargo test` and `cargo clippy`;
 - it leaves something you can try.
 
-**Branch:** `main` is the real branch. History stays **linear**: commits go straight onto `main`, or a short feature branch is rebased and fast-forwarded into it. No merge commits.
+**Branch:** `master` is the real branch. History stays **linear**: commits go straight onto `master`, or a short feature branch is rebased and fast-forwarded into it. No merge commits.
 
 ## Part A — Current working tree
 
