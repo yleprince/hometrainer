@@ -1,3 +1,5 @@
+use std::io::IsTerminal;
+
 use hometrainer::Config;
 use tracing_subscriber::EnvFilter;
 
@@ -8,6 +10,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| EnvFilter::new("hometrainer=info,tower_http=info")),
         )
+        // Plain text in `docker compose logs`, colours in a terminal.
+        .with_ansi(std::io::stdout().is_terminal())
         .init();
 
     let config = match Config::from_env() {

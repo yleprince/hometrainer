@@ -1,0 +1,34 @@
+# Hometrainer on the Ubuntu server. Nginx Proxy Manager (another host) proxies the
+# public domain to http://<this-server>:${PORT}, with HTTPS and `proxy_buffering off;`.
+#
+# First run:
+#   cp .env.example .env    # then set BASE_URL
+#   mkdir -p data backups   # owned by APP_UID:APP_GID, so the containers can write
+#   docker compose up -d --build
+services:
+  app:
+    build: .
+    image: hometrainer:latest
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
+      RUST_LOG: ${RUST_LOG:-hometrainer=info,tower_http=info}
+    volumes:
+      - ./data:/data
+
+  backup:
+    build: ./backup
+    image: hometrainer-backup:latest
+    restart: unless-stopped
+    # Same uid as the app, so SQLite's -wal/-shm files stay writable by the app.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      BACKUP_AT: ${BACKUP_AT:-03:30}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./data:/data
+      - ./backups:/backups

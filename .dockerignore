@@ -1,0 +1,10 @@
+.git
+.tools
+target
+data
+backups
+prototype
+docs
+styles/vendor
+static/css/app.css
+.env
