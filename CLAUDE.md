@@ -34,10 +34,10 @@ A training tool for a Van Rysel D500 smart trainer, growing into a small multi-u
 - The v1 commit sequence is in [docs/COMMIT_PLAN.md](docs/COMMIT_PLAN.md).
 
 ## Status
-- Current code: single-file prototype [index.html](index.html) — no build step, no dependencies. It will be rewritten into the v2 app, reusing its FTMS code.
+- Current code: single-file prototype [prototype/index.html](prototype/index.html) — no build step, no dependencies, kept as a BLE debugging tool. It will be rewritten into the v2 app, reusing its FTMS code.
   - ✅ Phase 1: live telemetry (Indoor Bike Data) — confirmed on a real D500.
   - ✅ Phase 2: ERG control (`0x05`) with an adaptive ramp — confirmed on a real D500.
-  - 🧪 **Spike 0 (mostly done):** SIM mode. `index.html` reads the Fitness Machine Feature characteristic (`0x2ACC`) and has a SIM grade input + presets sending `0x11`; also holds a Screen Wake Lock. Real-ride results:
+  - 🧪 **Spike 0 (mostly done):** SIM mode. `prototype/index.html` reads the Fitness Machine Feature characteristic (`0x2ACC`) and has a SIM grade input + presets sending `0x11`; also holds a Screen Wake Lock. Real-ride results:
     - ✅ Indoor bike simulation is advertised by the D500.
     - ✅ Screen Wake Lock keeps the Android screen on during a ride.
     - ❓ Not reported yet: does the resistance actually change with the grade buttons? If not, commit 12 uses the fallback in [docs/COMMIT_PLAN.md](docs/COMMIT_PLAN.md).
