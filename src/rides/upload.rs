@@ -18,8 +18,8 @@ use crate::settings::load_profile;
 
 /// 24 hours of 1 Hz samples.
 pub const MAX_SAMPLES: usize = 86_400;
-/// Samples per INSERT: 7 binds each stays under SQLite's 32,766 variables.
-const INSERT_CHUNK: usize = 4_000;
+/// Samples per INSERT: 7 binds each must stay under SQLite's 32,766 variables.
+const INSERT_CHUNK: usize = 32_766 / 7;
 
 /// `[t, power, cadence, speed_kmh, dist_m, grade]`; power, cadence and grade may be null.
 type SampleRow = (i64, Option<i64>, Option<f64>, f64, f64, Option<f64>);

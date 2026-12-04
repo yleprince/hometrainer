@@ -215,3 +215,45 @@ async fn journeys_need_a_login() {
     .await;
     assert_eq!(upload.status, StatusCode::SEE_OTHER);
 }
+
+#[tokio::test]
+async fn a_big_gpx_uploads() {
+    // 1,200 km due north with a point every ~8 m: ~150,000 points, ~9 MB, the scale of a
+    // Paris–Brest–Paris track. Stored as ~120,000 resampled points, many INSERT chunks.
+    let state = state().await;
+    let app = hometrainer::app(state.clone());
+    create_user(&state, "alice", "velo-velo").await;
+    let cookie = login(&app, "alice", "velo-velo").await;
+
+    let n = 150_000;
+    let mut gpx = String::from(
+        r#"<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Big</name><trkseg>"#,
+    );
+    for i in 0..n {
+        let lat = 40.0 + i as f64 * 7.2e-5;
+        let ele = 100.0 + (i as f64 / 500.0).sin() * 50.0;
+        gpx.push_str(&format!(
+            r#"<trkpt lat="{lat:.7}" lon="-3.0000000"><ele>{ele:.1}</ele></trkpt>"#
+        ));
+    }
+    gpx.push_str("</trkseg></trk></gpx>");
+    assert!(gpx.len() > 8 * 1024 * 1024);
+
+    let response = post_multipart(
+        &app,
+        "/journeys",
+        &[("name", None, b""), ("gpx", Some("big.gpx"), gpx.as_bytes())],
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+
+    let (count, total_m): (i64, f64) = sqlx::query_as(
+        "SELECT COUNT(*), j.total_m FROM journey_points p JOIN journeys j ON j.id = p.journey_id",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert!((total_m - 1_200_000.0).abs() < 2_000.0, "{total_m}");
+    assert_eq!(count, (total_m / 10.0).ceil() as i64 + 1);
+}

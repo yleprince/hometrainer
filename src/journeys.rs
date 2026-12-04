@@ -18,8 +18,8 @@ use crate::route::{self, Route};
 /// Largest accepted upload (a GPX of a long, dense track is a few MB).
 pub const MAX_UPLOAD_BYTES: usize = 32 * 1024 * 1024;
 const MAX_NAME_CHARS: usize = 100;
-/// Points per INSERT: 6 binds each stays under SQLite's 32,766 variables.
-const INSERT_CHUNK: usize = 5_000;
+/// Points per INSERT: 7 binds each must stay under SQLite's 32,766 variables.
+const INSERT_CHUNK: usize = 32_766 / 7;
 
 pub fn router() -> Router<AppState> {
     Router::new()
