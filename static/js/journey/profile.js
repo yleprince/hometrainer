@@ -1,5 +1,6 @@
 // Elevation profile drawn on a canvas, coloured by grade. Used on the journey page
-// (hover to find a point on the map) and on the ride screen (current position).
+// (hover to find a point on the map) and on the ride screen (the stretch around the
+// rider, with their position).
 //
 // Points are the route API's compact arrays: [lat, lon, ele_m, cum_m, grade_percent].
 
@@ -26,24 +27,16 @@ export class ElevationProfile {
     this.points = points;
     this.labels = labels;
     this.totalM = points[points.length - 1][3];
+    this.viewFrom = 0;
+    this.viewTo = this.totalM;
     this.position = null;
     this.hover = null;
-    let min = Infinity;
-    let max = -Infinity;
-    for (const p of points) {
-      min = Math.min(min, p[2]);
-      max = Math.max(max, p[2]);
-    }
-    // At least 50 m of range, so flat routes don't look mountainous.
-    const pad = Math.max(0, 50 - (max - min)) / 2;
-    this.minEle = min - pad;
-    this.maxEle = max + pad;
 
     if (onHover) {
       const distanceAt = (event) => {
         const rect = canvas.getBoundingClientRect();
         const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
-        return (x / rect.width) * this.totalM;
+        return this.viewFrom + (x / rect.width) * (this.viewTo - this.viewFrom);
       };
       canvas.addEventListener("pointermove", (event) => {
         this.hover = distanceAt(event);
@@ -65,6 +58,25 @@ export class ElevationProfile {
     this.draw();
   }
 
+  /** Shows only `fromM`..`toM` of the route (clamped); the whole route by default. */
+  setView(fromM, toM) {
+    this.viewFrom = Math.max(0, fromM);
+    this.viewTo = Math.min(this.totalM, Math.max(toM, this.viewFrom + 1));
+  }
+
+  /** Elevation range of the points in view, at least 50 m so flat roads look flat. */
+  elevationRange() {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const p of this.points) {
+      if (p[3] < this.viewFrom - 10 || p[3] > this.viewTo + 10) continue;
+      min = Math.min(min, p[2]);
+      max = Math.max(max, p[2]);
+    }
+    const pad = Math.max(0, 50 - (max - min)) / 2;
+    return [min - pad, max + pad];
+  }
+
   draw() {
     const { canvas, points } = this;
     const width = canvas.clientWidth;
@@ -79,20 +91,22 @@ export class ElevationProfile {
 
     const top = this.labels ? 14 : 2;
     const bottom = height - (this.labels ? 14 : 0);
-    const y = (ele) =>
-      bottom - ((ele - this.minEle) / (this.maxEle - this.minEle)) * (bottom - top);
-    const xOf = (distM) => (distM / this.totalM) * width;
+    const [minEle, maxEle] = this.elevationRange();
+    const y = (ele) => bottom - ((ele - minEle) / (maxEle - minEle)) * (bottom - top);
+    const span = this.viewTo - this.viewFrom;
+    const xOf = (distM) => ((distM - this.viewFrom) / span) * width;
 
     // One column per CSS pixel, coloured by the grade at that distance.
     let i = 0;
+    while (i + 1 < points.length && points[i + 1][3] <= this.viewFrom) i++;
     const outline = [];
     for (let x = 0; x <= width; x++) {
-      const d = (x / width) * this.totalM;
+      const d = this.viewFrom + (x / width) * span;
       while (i + 1 < points.length && points[i + 1][3] <= d) i++;
       const p = points[i];
       const next = points[Math.min(i + 1, points.length - 1)];
-      const span = next[3] - p[3];
-      const t = span > 0 ? (d - p[3]) / span : 0;
+      const segment = next[3] - p[3];
+      const t = segment > 0 ? (d - p[3]) / segment : 0;
       const ele = p[2] + (next[2] - p[2]) * t;
       const yy = y(ele);
       outline.push([x, yy]);
@@ -109,11 +123,11 @@ export class ElevationProfile {
       ctx.fillStyle = getComputedStyle(canvas).color;
       ctx.font = "11px system-ui, sans-serif";
       ctx.textBaseline = "top";
-      ctx.fillText(Math.round(this.maxEle) + " m", 2, 0);
+      ctx.fillText(Math.round(maxEle) + " m", 2, 0);
       ctx.textBaseline = "bottom";
-      ctx.fillText(Math.round(this.minEle) + " m", 2, height);
+      ctx.fillText(Math.round(minEle) + " m", 2, height);
       ctx.textAlign = "right";
-      ctx.fillText((this.totalM / 1000).toFixed(1) + " km", width - 2, height);
+      ctx.fillText((this.viewTo / 1000).toFixed(1) + " km", width - 2, height);
       ctx.textAlign = "left";
     }
 

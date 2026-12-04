@@ -8,6 +8,7 @@
 {% block content %}
 <div class="flex flex-wrap items-center gap-2 mb-4">
   <h1 class="text-2xl font-bold grow">{{ journey.name }}</h1>
+  <a href="/ride?journey={{ journey.id }}" class="btn btn-sm btn-primary">Ride</a>
   {% if journey.active %}
   <span class="badge badge-primary">Active</span>
   {% else %}

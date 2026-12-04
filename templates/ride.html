@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{#- Full screen, no navbar: the map with the metrics on top of it. -#}
+
+{% block title %}Ride · Hometrainer{% endblock %}
+{% block head %}{% include "leaflet.html" %}
+<script type="module" src="/static/js/pages/ride.js"></script>{% endblock %}
+
+{% block body %}
+<div id="ride" class="relative h-dvh w-full overflow-hidden"
+     data-rider-kg="{{ rider_kg }}" data-bike-kg="{{ bike_kg }}" data-difficulty="{{ difficulty }}"
+     data-initials="{{ self.initials() }}">
+  <div data-map class="absolute inset-0 z-0 bg-base-300"></div>
+
+  {#- Top: power, cadence, virtual speed. -#}
+  <div data-top class="absolute inset-x-0 top-0 z-[1000] flex flex-col gap-2 p-2 pt-[max(0.5rem,env(safe-area-inset-top))] pointer-events-none">
+    <div class="grid grid-cols-3 gap-2">
+      <div class="rounded-box bg-base-100/90 shadow px-2 py-1 text-center">
+        <div class="text-3xl font-bold tabular-nums leading-tight" data-power>--</div>
+        <div class="text-xs opacity-70">W</div>
+      </div>
+      <div class="rounded-box bg-base-100/90 shadow px-2 py-1 text-center">
+        <div class="text-3xl font-bold tabular-nums leading-tight" data-cadence>--</div>
+        <div class="text-xs opacity-70">rpm</div>
+      </div>
+      <div class="rounded-box bg-base-100/90 shadow px-2 py-1 text-center">
+        <div class="text-3xl font-bold tabular-nums leading-tight" data-speed>--</div>
+        <div class="text-xs opacity-70">km/h</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <a href="/" class="btn btn-sm btn-circle bg-base-100/90" aria-label="Back">←</a>
+      <span data-trainer-status class="badge bg-base-100/90 gap-1">
+        <span data-status-dot class="status status-neutral"></span><span data-status-text>Trainer not connected</span>
+      </span>
+      <span class="grow"></span>
+      <button data-recenter type="button" class="btn btn-sm bg-base-100/90 hidden">Re-center</button>
+      <span class="badge bg-base-100/90 tabular-nums" data-time>0:00</span>
+    </div>
+  </div>
+
+  {#- Bottom: grade, profile ahead, journey progress, and the controls. -#}
+  <div data-bottom class="absolute inset-x-0 bottom-0 z-[1000] p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+    <div class="rounded-box bg-base-100/90 shadow p-3 flex flex-col gap-2">
+      {% if journeys.is_empty() %}
+      <p>No journey to ride yet. <a href="/journeys" class="link link-primary">Upload a GPX route</a> first.</p>
+      {% else %}
+      <div class="flex items-end gap-3">
+        <div>
+          <div class="text-3xl font-bold tabular-nums leading-none" data-grade>--</div>
+          <div class="text-xs opacity-70">grade</div>
+        </div>
+        <div>
+          <div class="text-lg font-semibold tabular-nums leading-none" data-elevation>--</div>
+          <div class="text-xs opacity-70">elevation</div>
+        </div>
+        <div class="grow text-right">
+          <div class="text-lg font-semibold tabular-nums leading-none"><span data-percent>--</span></div>
+          <div class="text-xs opacity-70 tabular-nums" data-km>-- / -- km</div>
+        </div>
+      </div>
+      <canvas data-profile class="w-full h-12 block"></canvas>
+      <progress data-progress class="progress progress-primary w-full" value="0" max="1"></progress>
+      <p data-message class="text-sm empty:hidden"></p>
+      <div class="flex gap-2">
+        <select data-journey class="select select-sm grow min-w-0" aria-label="Journey">
+          {% for journey in journeys %}
+          <option value="{{ journey.id }}" {% if selected == Some(*journey.id) %}selected{% endif %}>{{ journey.name }} ({{ journey.km() }} km)</option>
+          {% endfor %}
+        </select>
+        <button data-connect type="button" class="btn btn-sm btn-primary">Connect trainer</button>
+        <button data-reconnect type="button" class="btn btn-sm btn-warning hidden">Reconnect</button>
+      </div>
+      {% endif %}
+      {#- The map's own attribution would sit under this panel. -#}
+      <p class="text-[10px] opacity-60 text-right -mb-1">
+        <a href="https://leafletjs.com" class="link">Leaflet</a> · © <a href="https://www.openstreetmap.org/copyright" class="link">OpenStreetMap</a> contributors
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

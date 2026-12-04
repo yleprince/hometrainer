@@ -30,12 +30,12 @@ pub struct ProfileForm {
 }
 
 #[derive(Debug, PartialEq)]
-struct Profile {
-    weight_kg: Option<f64>,
-    bike_weight_kg: f64,
-    ftp_w: Option<i64>,
+pub(crate) struct Profile {
+    pub(crate) weight_kg: Option<f64>,
+    pub(crate) bike_weight_kg: f64,
+    pub(crate) ftp_w: Option<i64>,
     /// 0.0 to 1.0.
-    sim_difficulty: f64,
+    pub(crate) sim_difficulty: f64,
 }
 
 #[derive(Debug, Default)]
@@ -139,7 +139,7 @@ fn optional_number(raw: &str, min: f64, max: f64) -> Result<Option<f64>, ()> {
     }
 }
 
-async fn load_profile(state: &AppState, user_id: i64) -> Result<Profile, sqlx::Error> {
+pub(crate) async fn load_profile(state: &AppState, user_id: i64) -> Result<Profile, sqlx::Error> {
     let (weight_kg, bike_weight_kg, ftp_w, sim_difficulty) = sqlx::query_as(
         "SELECT weight_kg, bike_weight_kg, ftp_w, sim_difficulty FROM users WHERE id = ?",
     )

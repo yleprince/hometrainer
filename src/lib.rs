@@ -6,6 +6,7 @@ pub mod db;
 pub mod journeys;
 mod pages;
 mod render;
+mod ride;
 pub mod route;
 mod settings;
 
@@ -57,6 +58,7 @@ pub fn app(state: AppState) -> Router {
         .merge(auth::routes::router())
         .merge(settings::router())
         .merge(journeys::router())
+        .merge(ride::router())
         .nest_service("/static", ServeDir::new(STATIC_DIR))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
