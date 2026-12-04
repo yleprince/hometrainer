@@ -21,6 +21,7 @@ Status: draft from the brainstorm of 2026-12-03. Replaces the "LAN only / single
 | Dashboard | Calendar heatmap (km / time toggle), weekly/monthly volume, power curve and bests with estimated FTP, fitness/fatigue (TSS → CTL/ATL/TSB), time in power zones. |
 | Ride layout (phone) | **Full-screen map with metric cards overlaid** (top: W / rpm / km/h; bottom: grade, elevation profile strip, journey %). |
 | Existing app | Rewrite. Reuse the FTMS parsing / control-point code from `prototype/index.html`. History starts fresh. |
+| Avatars | **Low-poly 3D riders** (see §6). Each user picks a character and one main colour from a fixed palette; that colour also themes the website. The map marker is a pre-rendered sprite sheet, so the ride page does no 3D work. |
 | Backups | Nightly `sqlite3 .backup` snapshot container, keep the last N copies in a mounted folder. |
 
 ## 2. Architecture
@@ -61,7 +62,9 @@ Android / laptop browser ──HTTPS──► NPM (other host) ──HTTP──�
 
 ```
 users(id, username UNIQUE, pw_hash, is_admin, weight_kg, bike_weight_kg DEFAULT 9,
-      ftp_w, sim_difficulty DEFAULT 0.5, created_at)
+      ftp_w, sim_difficulty DEFAULT 0.5,
+      avatar_kind DEFAULT 'rouleur', avatar_color DEFAULT 'red', created_at)
+avatar_sheets(kind, color, model_version, png BLOB, created_at)   -- PK (kind, color, model_version)
 invites(token PK, created_by, expires_at, used_by NULL, used_at NULL)
 sessions(token PK, user_id, expires_at)
 
@@ -108,11 +111,42 @@ Sent grade = `real_grade × sim_difficulty`, clamped to ±15 %. It's sent only w
 - `/rides`, `/rides/:id`: stats, power/cadence/speed charts, the route segment covered, export FIT/TCX.
 - `/dashboard`: heatmap, volume, power curve, fitness/fatigue, zones.
 - `/workouts`: library + builder.
-- `/settings`: weight, FTP, difficulty, share links (revoke).
+- `/settings`: weight, FTP, difficulty, **avatar (character + colour, live 3D preview)**, share links (revoke).
 - `/admin`: invites.
 - `/s/:token`: public share pages (journey / ride / live).
 
-## 6. Roadmap
+## 6. Avatars
+
+Decided on 2026-12-04, from the concept gallery (eight characters, five kept).
+
+### Characters and colour
+- **Characters**: `rouleur` (modern pro), `ours` (bear), `bolt` (robot), `manchot` (penguin), `grimpeur` (1950s climber: cloth cap, goggles, spare tyre). Low-poly, flat-shaded, built from primitives in three.js code (no model files).
+- **One main colour** per user, from a **fixed palette** of about 10 colours, defined once in Rust (`key → hex`, plus a readable text colour for each). The jersey, helmet and accents use it; darker and lighter shades are derived from it. Two riders may share a colour: the name label tells them apart.
+- **The colour themes the website**: `base.html` sets daisyUI's `--color-primary` / `--color-primary-content` from the user's palette entry (light and dark themes). Logged-out pages use the default. On maps, the ridden part of the route uses the user's colour; the route line becomes neutral so it never clashes with a blue rider.
+- New users pick their rider at the end of signup. Existing users get `rouleur`/`red` from the migration and a "Pick your rider" banner until they save one.
+
+### Rendering: sprite sheets, no 3D during rides
+- three.js (pinned, vendored in `static/vendor/`) is loaded **only** to preview a rider on `/settings` and to **bake sprite sheets**. The ride page, the journey views and the share or live pages only show a PNG.
+- **Sheet** for one (character, colour, model version): one row per heading, **16 headings** (22.5° steps) seen from a fixed map camera (about 50° down). Each row has 8 pedal frames for each pedalling pose (seated, standing, tuck), plus 1 stopped frame. 96 px cells (shown at 48 CSS px, sharp at 2×).
+- Sheets are shared: everyone who picks Ours in Blue uses the same sheet. The browser that needs a missing sheet bakes it and uploads it (`PUT /api/avatars/{kind}/{color}/{version}`: logged in, PNG only, size capped). `GET /avatars/{kind}/{color}/{version}.png` is served with `Cache-Control: immutable`. Bumping `AVATAR_MODEL_VERSION` in the JS re-bakes sheets lazily.
+- A missing sheet is baked on `/settings` when saving, or on `/ride` **before** the ride starts (one-off, about a second). Until then the old initials dot is the fallback.
+
+### On the ride map
+- Leaflet marker drawn as a CSS sprite: the row comes from the **route bearing** at the rider's position (map stays north-up), and the pedal frame advances at the **real cadence** from the trainer. Wheels turn with the frames; the marker moves at the simulated speed.
+- **Poses**, chosen by a pure function (unit tested) with hysteresis so the pose doesn't flicker:
+  - *standing* (out of the saddle, bike rocking) when grade ≥ 8 %, back to seated below 6 %;
+  - *tuck* (flat back, hands in the drops) when grade ≤ −3 % and speed ≥ 40 km/h, back above −2 % or below 35 km/h;
+  - *freewheel* (seated, cranks level, frame frozen) when cadence = 0 and still moving;
+  - *stopped* (left foot down, bike leaning) below 1 km/h.
+- **Name label** above the rider, **only while riding** (ride page, live tracking, race riders). Static views show the rider without a label.
+
+### Where the rider appears
+Ride map; journey progress view (static frame at the current position, heading along the route); `/settings` (live 3D preview next to the palette); in v3, the share image and the live tracking page, and other riders in race journeys.
+
+### Later
+A 3D **chase-cam** panel on the ride page (procedural low-poly landscape along the GPX road, real elevation), toggled with the map on the phone. Not before the map marker is done.
+
+## 7. Roadmap
 
 **Spike 0, before any code: confirm the D500 supports SIM mode.** In the prototype (`prototype/index.html`), read the Fitness Machine Feature characteristic (`0x2ACC`) and check the "Indoor Bike Simulation Parameters supported" bit. Then send `0x11` with a few grades and feel the resistance change. Also check that Wake Lock keeps the phone awake. **If SIM isn't supported, the journey ride falls back to ERG/free ride + physics.**
 
@@ -124,14 +158,16 @@ Sent grade = `real_grade × sim_difficulty`, clamped to ±15 %. It's sent only w
 3. Ride screen: BLE modules ported from `prototype/index.html`, SIM mode, physics, live avatar and overlay, IndexedDB buffer, upload on finish.
 4. Post-ride: ride detail page + journey progress with per-ride contribution segments.
 
+**v1.5: Avatars** (§6, before v2): palette + UI theming, five low-poly riders with poses, sprite-sheet baking, avatar picker, sprite marker on the ride map and the journey progress view.
+
 **v2: Training**: ERG workouts (builder + library), dashboard charts (heatmap, volume, power curve, CTL/ATL/TSB, zones), FIT/TCX export.
 
-**v3: Social**: invites for other users, race and team journeys, journey queue, share links, live tracking (SSE), share image, outdoor FIT/GPX import.
+**v3: Social**: invites for other users, race and team journeys, journey queue, share links, live tracking (SSE), share image, outdoor FIT/GPX import. The share image, live page and race riders use the avatar sprites.
 
 **Later**: BLE heart-rate sensor support.
 
-## 7. Open points
+## 8. Open points
 - Domain name / subdomain for NPM.
 - UI language: English or French?
 - Race leaderboard rule: absolute km, or km since joining?
-- Avatar look: coloured dot with initials (simple) vs. custom icon per user.
+- ~~Avatar look~~: decided, see §6.

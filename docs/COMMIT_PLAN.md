@@ -50,6 +50,22 @@ Layout: the Rust project sits at the repo root (`Cargo.toml`, `src/`, `migration
 ## Fallback
 If the D500 rejects simulation mode (`0x11`), commit 12 sends ERG or free-ride targets instead of grades. The rest of the plan is unchanged.
 
+## Part C: v1.5 Avatars
+
+See [SPEC.md §6](SPEC.md#6-avatars). Same rules as Part B: each commit builds, passes `cargo test` / `cargo clippy` (and `node --test` for the JS modules it touches), and leaves something you can try.
+
+1. `docs: avatar spec + commit plan`: `docs/SPEC.md` §6, this part.
+2. `feat(db): avatar columns + palette`: migration `0004`: `users.avatar_kind`, `users.avatar_color` (CHECK against the known keys), `avatar_sheets`. `src/avatar.rs`: the character list and the palette (`key → hex, content hex`), with a test that every pair has a text contrast of at least 4.5:1.
+3. `feat(theme): the user's colour drives the UI`: `base.html` sets `--color-primary` / `--color-primary-content` from the logged-in user; the route line goes neutral and the ridden part uses the user's colour (`map.js`).
+4. `build: vendor three.js`: pinned `three.module.min.js` in `static/vendor/`, loaded through an import map on the pages that need it.
+5. `feat(avatar): rig + five riders`: `static/js/avatar/rig.js` (bike, two-bone IK for legs and arms, pedal cycle) and `characters.js` (rouleur, ours, bolt, manchot, grimpeur), `AVATAR_MODEL_VERSION`. `prototype/avatars.html`: the gallery, now using these modules, for tuning. `node --test` on the IK maths.
+6. `feat(avatar): poses`: standing (out of the saddle, bike rocking), tuck, freewheel, stopped (foot down, lean) in the rig; `pose.js`: a pure pose picker with hysteresis (thresholds in the spec) and tests.
+7. `feat(avatar): sprite sheet bake + storage`: `bake.js` renders 16 headings × (3 poses × 8 frames + stopped) into a PNG; `PUT /api/avatars/{kind}/{color}/{version}` (auth, PNG magic check, size cap, first write wins) and `GET /avatars/{kind}/{color}/{version}.png` (immutable caching).
+8. `feat(settings): avatar picker`: character cards + palette swatches with a live 3D preview; saving bakes and uploads a missing sheet. Signup ends on the picker; a "Pick your rider" banner shows until the user saves one.
+9. `feat(ride): sprite rider on the map`: `sprite.js` Leaflet marker (row from the route bearing, frame from the real cadence, pose from `pose.js`), name label while riding, bake-before-start if the sheet is missing, initials dot as the fallback.
+10. `feat(journeys): rider on the progress view`: a static frame at the current position, facing along the route.
+11. `docs: CLAUDE.md status`.
+
 ## Later (v2 / v3, not broken down yet)
 - **v2 Training:** ERG workouts (builder + library), dashboard charts (heatmap, volume, power curve, CTL/ATL/TSB, zones), FIT/TCX export.
 - **v3 Social:** invites for other users, race and team journeys, journey queue, share links, live tracking (SSE), share image, outdoor FIT/GPX import.
