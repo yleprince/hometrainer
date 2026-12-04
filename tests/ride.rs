@@ -34,6 +34,18 @@ async fn ride_page_picks_the_active_journey_and_passes_the_profile() {
             .contains(r#"data-rider-kg="72.5" data-bike-kg="8" data-difficulty="0.4""#)
     );
     assert!(page.body.contains(r#"data-initials="AL""#));
+    assert!(page.body.contains(r#"data-user-id=""#));
+    for module in [
+        "/static/js/pages/ride.js",
+        "/static/js/ride/recorder.js",
+        "/static/js/ride/store.js",
+    ] {
+        assert_eq!(
+            get(&app, module, None).await.status,
+            StatusCode::OK,
+            "{module}"
+        );
+    }
     assert!(
         page.body
             .contains(&format!(r#"<option value="{first}" selected>First"#))

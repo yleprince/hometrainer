@@ -1,13 +1,17 @@
 // Ride screen: the trainer's power moves the rider's avatar along their journey, and
 // the route's grade (× their trainer difficulty) goes back to the trainer in SIM mode.
+// Every second of riding is recorded on the device (recorder.js); an unfinished ride is
+// offered again after a reload.
 import { COLORS, addEndpoints, createMap, latLngs } from "../map.js";
 import { ElevationProfile } from "../journey/profile.js";
 import { FtmsTrainer } from "../ble/ftms.js";
 import { ScreenWakeLock } from "../ble/wake-lock.js";
 import { totalMassKg } from "../ride/physics.js";
 import { Route } from "../ride/route.js";
-import { RideSession } from "../ride/session.js";
+import { RideRecorder } from "../ride/recorder.js";
+import { MAX_TICK_S, RideSession } from "../ride/session.js";
 import { GradeSender, trainerGrade } from "../ride/sim.js";
+import { deviceStore } from "../ride/store.js";
 
 const TICK_MS = 1000;
 /** Trainer data older than this counts as no power. */
@@ -23,6 +27,11 @@ const picker = $("[data-journey]");
 const connectBtn = $("[data-connect]");
 const reconnectBtn = $("[data-reconnect]");
 const recenterBtn = $("[data-recenter]");
+const pauseBtn = $("[data-pause]");
+const resumeBtn = $("[data-resume]");
+const finishBtn = $("[data-finish]");
+const againLink = $("[data-again]");
+const userId = Number(root.dataset.userId);
 
 const difficulty = parseFloat(root.dataset.difficulty);
 const massKg = totalMassKg(
@@ -89,16 +98,27 @@ function avatarIcon() {
   return L.divIcon({ className: "", html: el, iconSize: [36, 36], iconAnchor: [18, 18] });
 }
 
-async function loadJourney(id) {
+/**
+ * Shows journey `id` with the avatar where the next ride starts, or, for a `recovered`
+ * ride, where that ride stopped.
+ */
+async function loadJourney(id, recovered = null) {
   setMessage("Loading the journey…");
-  const position = fetch(`/api/journeys/${id}/position`).then((r) => {
-    if (!r.ok) throw new Error("position: HTTP " + r.status);
-    return r.json();
-  });
-  const [loaded, start] = await Promise.all([Route.load(`/api/journeys/${id}/route`), position]);
-  route = loaded;
-  session = new RideSession({ route, startM: start.position_m, massKg });
-  announcedFinish = false;
+  const routeLoad = Route.load(`/api/journeys/${id}/route`);
+  if (recovered) {
+    route = await routeLoad;
+    const { startM, positionM, movingS } = recovered;
+    session = new RideSession({ route, startM, positionM, movingS, massKg });
+  } else {
+    const position = fetch(`/api/journeys/${id}/position`).then((r) => {
+      if (!r.ok) throw new Error("position: HTTP " + r.status);
+      return r.json();
+    });
+    const [loaded, start] = await Promise.all([routeLoad, position]);
+    route = loaded;
+    session = new RideSession({ route, startM: start.position_m, massKg });
+  }
+  announcedFinish = session.finished;
 
   layers.clearLayers();
   L.polyline(latLngs(route.points), { color: COLORS.route, weight: 4, opacity: 0.8 }).addTo(layers);
@@ -116,7 +136,7 @@ async function loadJourney(id) {
 
   history.replaceState(null, "", "?journey=" + id);
   render(session.snapshot());
-  setMessage(session.finished ? "This journey is complete." : "");
+  setMessage(session.finished && !recovered ? "This journey is complete." : "");
 }
 
 function render(state) {
@@ -141,15 +161,83 @@ function render(state) {
   }
 }
 
-// ---- Trainer -----------------------------------------------------------------------
+// ---- Ride --------------------------------------------------------------------------
 
 const trainer = new FtmsTrainer();
 const wakeLock = new ScreenWakeLock();
 const gradeSender = new GradeSender();
-let riding = false;
-let lastTick = 0;
+const recorder = new RideRecorder(deviceStore());
+
+/** "idle" (no ride yet) → "riding" ⇄ "paused" → "done". */
+let phase = "idle";
+/** A ride recovered after a reload carries on as soon as the trainer is connected. */
+let resumeOnConnect = false;
+let everConnected = false;
+let lastTick = performance.now();
 let lastData = { powerW: null, cadenceRpm: null, at: -Infinity };
 let gradeInFlight = false;
+
+const show = (el, visible) => el?.classList.toggle("hidden", !visible);
+
+function updateControls() {
+  const connected = trainer.connected;
+  const active = phase === "riding" || phase === "paused";
+  show(picker, phase === "idle");
+  show($("[data-spacer]"), phase !== "idle");
+  show(connectBtn, !connected && !everConnected && phase !== "done");
+  show(reconnectBtn, !connected && everConnected && phase !== "done");
+  show(pauseBtn, phase === "riding");
+  show(resumeBtn, phase === "paused");
+  show(finishBtn, active);
+  show(againLink, phase === "done");
+}
+
+async function startRide() {
+  phase = "riding";
+  lastTick = performance.now();
+  updateControls();
+  try {
+    await recorder.start({ userId, journeyId: route.id, startM: session.startM });
+  } catch (err) {
+    console.error("[ride] cannot record:", err);
+    setMessage("This ride can't be saved on this device.", "error");
+  }
+}
+
+function pauseRide() {
+  phase = "paused";
+  updateControls();
+  setMessage("Paused.");
+}
+
+function resumeRide() {
+  phase = "riding";
+  resumeOnConnect = false;
+  lastTick = performance.now();
+  updateControls();
+  setMessage("");
+}
+
+async function finishRide() {
+  if (!confirm("Finish this ride?")) return;
+  phase = "done";
+  updateControls();
+  wakeLock.release();
+  trainer.disconnect();
+  const covered = session.positionM - session.startM;
+  const time = formatTime(session.movingS);
+  try {
+    const ride = await recorder.finish();
+    if (ride) {
+      setMessage(`Ride saved on this device: ${(covered / 1000).toFixed(1)} km in ${time}.`, "ok");
+    } else {
+      setMessage("Too short to keep: the ride was discarded.");
+    }
+  } catch (err) {
+    console.error("[ride] cannot finish:", err);
+    setMessage("The ride could not be saved: " + err.message, "error");
+  }
+}
 
 const STATUS = {
   disconnected: ["Trainer disconnected", "status-error"],
@@ -158,27 +246,23 @@ const STATUS = {
 };
 
 trainer.addEventListener("status", ({ detail }) => {
-  const [text, dot] = detail.state === "disconnected" && !riding
+  const [text, dot] = detail.state === "disconnected" && (!everConnected || phase === "done")
     ? ["Trainer not connected", "status-neutral"]
     : STATUS[detail.state];
   $("[data-status-text]").textContent = text;
   $("[data-status-dot]").className = "status " + dot;
 
   if (detail.state === "connected") {
-    if (!riding) {
-      riding = true;
-      lastTick = performance.now();
-      if (picker) picker.disabled = true;
-    }
-    connectBtn.classList.add("hidden");
-    reconnectBtn.classList.add("hidden");
+    everConnected = true;
     wakeLock.acquire();
     setMessage("");
-  } else if (detail.state === "disconnected" && riding) {
-    reconnectBtn.classList.remove("hidden");
+    if (phase === "idle") startRide();
+    else if (phase === "paused" && resumeOnConnect) resumeRide();
+  } else if (detail.state === "disconnected" && everConnected && phase !== "done") {
     reconnectBtn.disabled = false;
     setMessage("The trainer disconnected. Tap Reconnect to carry on.", "error");
   }
+  updateControls();
 });
 
 trainer.addEventListener("data", ({ detail }) => {
@@ -206,16 +290,21 @@ function sendGrade(state) {
 }
 
 function tick() {
-  if (!riding || !session) return;
   const now = performance.now();
-  const dtS = (now - lastTick) / 1000;
+  const dtS = Math.min((now - lastTick) / 1000, MAX_TICK_S);
   lastTick = now;
+  if (phase !== "riding" || !session) return;
   const fresh = trainer.connected && now - lastData.at < STALE_DATA_MS;
   if (!fresh) {
     $("[data-power]").textContent = "--";
     $("[data-cadence]").textContent = "--";
   }
   const state = session.tick(fresh ? lastData.powerW : 0, dtS);
+  recorder.record(dtS, {
+    powerW: fresh ? lastData.powerW : null,
+    cadenceRpm: fresh ? lastData.cadenceRpm : null,
+    state,
+  });
   render(state);
   sendGrade(state);
 }
@@ -236,13 +325,50 @@ reconnectBtn?.addEventListener("click", () => {
   reconnectBtn.disabled = true;
   connect(() => trainer.reconnect()).finally(() => { reconnectBtn.disabled = false; });
 });
+pauseBtn?.addEventListener("click", pauseRide);
+resumeBtn?.addEventListener("click", resumeRide);
+finishBtn?.addEventListener("click", finishRide);
 
-// Rides aren't saved yet: warn before leaving mid-ride.
+// The ride survives a reload, but leaving mid-ride drops the trainer: ask first.
 window.addEventListener("beforeunload", (event) => {
-  if (riding && session && session.positionM > session.startM) event.preventDefault();
+  if (phase === "riding") event.preventDefault();
 });
 
 // ---- Start -------------------------------------------------------------------------
+
+/** The user's unfinished ride, if any, and whether its journey can be shown. */
+async function findUnfinishedRide() {
+  try {
+    const ride = await recorder.unfinished(userId);
+    if (!ride) return null;
+    if ([...picker.options].some((o) => Number(o.value) === ride.journeyId)) return ride;
+    // Its journey is gone: keep what was recorded, finished.
+    recorder.resume(ride);
+    await recorder.finish();
+  } catch (err) {
+    console.error("[ride] cannot read unfinished rides:", err);
+  }
+  return null;
+}
+
+async function start() {
+  const unfinished = await findUnfinishedRide();
+  if (unfinished) {
+    picker.value = String(unfinished.journeyId);
+    await loadJourney(unfinished.journeyId, unfinished);
+    recorder.resume(unfinished);
+    phase = "paused";
+    resumeOnConnect = true;
+    const km = ((unfinished.positionM - unfinished.startM) / 1000).toFixed(1);
+    setMessage(
+      `Unfinished ride recovered (${km} km, ${formatTime(unfinished.movingS)}). ` +
+        "Connect the trainer to carry on, or Finish it.",
+    );
+  } else {
+    await loadJourney(picker.value);
+  }
+  updateControls();
+}
 
 if (picker) {
   picker.addEventListener("change", () => {
@@ -251,12 +377,15 @@ if (picker) {
       setMessage("Could not load this journey.", "error");
     });
   });
-  if (!FtmsTrainer.isSupported()) {
-    connectBtn.disabled = true;
-    setMessage("Web Bluetooth is unavailable here: use Chrome or Edge on Android or a laptop.", "error");
-  }
-  loadJourney(picker.value).catch((err) => {
-    console.error(err);
-    setMessage("Could not load this journey.", "error");
-  });
+  start()
+    .then(() => {
+      if (!FtmsTrainer.isSupported()) {
+        connectBtn.disabled = true;
+        setMessage("Web Bluetooth is unavailable here: use Chrome or Edge on Android or a laptop.", "error");
+      }
+    })
+    .catch((err) => {
+      console.error(err);
+      setMessage("Could not load this journey.", "error");
+    });
 }

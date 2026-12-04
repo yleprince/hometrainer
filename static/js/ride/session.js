@@ -7,17 +7,22 @@ const MOVING_MPS = 0.5;
 /** Longer gaps (a throttled tab) are capped so the avatar doesn't leap. */
 export const MAX_TICK_S = 2;
 
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
 export class RideSession {
   /**
-   * @param {{route: import("./route.js").Route, startM?: number, massKg: number}} options
+   * `positionM` and `movingS` pick up a ride recorded before a reload (it restarts from
+   * a standstill).
+   * @param {{route: import("./route.js").Route, startM?: number, massKg: number,
+   *          positionM?: number, movingS?: number}} options
    */
-  constructor({ route, startM = 0, massKg }) {
+  constructor({ route, startM = 0, massKg, positionM, movingS = 0 }) {
     this.route = route;
     this.massKg = massKg;
-    this.startM = Math.min(Math.max(startM, 0), route.totalM);
-    this.positionM = this.startM;
+    this.startM = clamp(startM, 0, route.totalM);
+    this.positionM = clamp(positionM ?? this.startM, this.startM, route.totalM);
     this.speedMps = 0;
-    this.movingS = 0;
+    this.movingS = movingS;
   }
 
   get finished() {
@@ -26,7 +31,7 @@ export class RideSession {
 
   /** Advances by `dtS` seconds at `powerW` and returns the new state. */
   tick(powerW, dtS) {
-    const dt = Math.min(Math.max(dtS, 0), MAX_TICK_S);
+    const dt = clamp(dtS, 0, MAX_TICK_S);
     if (this.finished) {
       this.speedMps = 0;
       return this.snapshot();

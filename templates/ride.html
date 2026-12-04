@@ -8,7 +8,7 @@
 {% block body %}
 <div id="ride" class="relative h-dvh w-full overflow-hidden"
      data-rider-kg="{{ rider_kg }}" data-bike-kg="{{ bike_kg }}" data-difficulty="{{ difficulty }}"
-     data-initials="{{ self.initials() }}">
+     data-initials="{{ self.initials() }}" data-user-id="{{ user.id }}">
   <div data-map class="absolute inset-0 z-0 bg-base-300"></div>
 
   {#- Top: power, cadence, virtual speed. -#}
@@ -67,8 +67,13 @@
           <option value="{{ journey.id }}" {% if selected == Some(*journey.id) %}selected{% endif %}>{{ journey.name }} ({{ journey.km() }} km)</option>
           {% endfor %}
         </select>
+        <span data-spacer class="grow hidden"></span>
         <button data-connect type="button" class="btn btn-sm btn-primary">Connect trainer</button>
         <button data-reconnect type="button" class="btn btn-sm btn-warning hidden">Reconnect</button>
+        <button data-pause type="button" class="btn btn-sm hidden">Pause</button>
+        <button data-resume type="button" class="btn btn-sm btn-primary hidden">Resume</button>
+        <button data-finish type="button" class="btn btn-sm btn-error btn-outline hidden">Finish</button>
+        <a data-again href="/ride" class="btn btn-sm btn-primary hidden">New ride</a>
       </div>
       {% endif %}
       {#- The map's own attribution would sit under this panel. -#}
