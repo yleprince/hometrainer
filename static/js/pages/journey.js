@@ -1,17 +1,19 @@
 // Journey page: the route on the map and its elevation profile. Hovering the profile
 // shows that point on the map.
 import { COLORS, addEndpoints, createMap, latLngs } from "../map.js";
-import { ElevationProfile, indexAt } from "../journey/profile.js";
+import { ElevationProfile } from "../journey/profile.js";
+import { Route } from "../ride/route.js";
 
 const root = document.getElementById("journey");
 const readout = root.querySelector("[data-readout]");
 
-const response = await fetch(root.dataset.routeUrl);
-if (!response.ok) {
-  readout.textContent = "Could not load the route (" + response.status + ").";
-  throw new Error("route: HTTP " + response.status);
+let route;
+try {
+  route = await Route.load(root.dataset.routeUrl);
+} catch (err) {
+  readout.textContent = "Could not load the route.";
+  throw err;
 }
-const route = await response.json();
 const points = route.points;
 
 const map = createMap(root.querySelector("[data-map]"));
@@ -29,10 +31,10 @@ new ElevationProfile(root.querySelector("[data-profile]"), points, {
       hoverDot.remove();
       return;
     }
-    const p = points[indexAt(points, distM)];
-    hoverDot.setLatLng([p[0], p[1]]).addTo(map);
+    const p = route.at(distM);
+    hoverDot.setLatLng([p.lat, p.lon]).addTo(map);
     readout.textContent =
-      (distM / 1000).toFixed(1) + " km · " + Math.round(p[2]) + " m · " +
-      (p[4] > 0 ? "+" : "") + p[4].toFixed(1) + " %";
+      (distM / 1000).toFixed(1) + " km · " + Math.round(p.ele) + " m · " +
+      (p.grade > 0 ? "+" : "") + p.grade.toFixed(1) + " %";
   },
 });

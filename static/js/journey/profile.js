@@ -15,18 +15,6 @@ function gradeColor(grade) {
   return GRADE_COLORS.find(([max]) => grade < max)[1];
 }
 
-/** Index of the last point at or before `distM` (points sorted by cum_m). */
-export function indexAt(points, distM) {
-  let lo = 0;
-  let hi = points.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (points[mid][3] <= distM) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
-}
-
 export class ElevationProfile {
   /**
    * @param {HTMLCanvasElement} canvas sized by CSS; redrawn when it resizes
