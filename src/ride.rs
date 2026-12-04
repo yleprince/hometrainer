@@ -11,7 +11,6 @@ use crate::AppState;
 use crate::auth::CurrentUser;
 use crate::journeys::{JourneySummary, user_journey, user_journeys};
 use crate::render::{internal_error, render};
-use crate::rides::journey_progress_m;
 use crate::settings::load_profile;
 
 pub fn router() -> Router<AppState> {
@@ -92,18 +91,14 @@ async fn position_json(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> Response {
-    let journey = match user_journey(&state.db, user.id, id).await {
-        Ok(Some(journey)) => journey,
-        Ok(None) => return (StatusCode::NOT_FOUND, "journey not found").into_response(),
-        Err(err) => return internal_error(err),
-    };
-    match journey_progress_m(&state.db, user.id, id).await {
-        Ok(done) => Json(Position {
+    match user_journey(&state.db, user.id, id).await {
+        Ok(Some(journey)) => Json(Position {
             journey_id: id,
             total_m: journey.total_m,
-            position_m: done.min(journey.total_m),
+            position_m: journey.done_m,
         })
         .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "journey not found").into_response(),
         Err(err) => internal_error(err),
     }
 }

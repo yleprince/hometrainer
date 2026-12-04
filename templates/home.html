@@ -7,6 +7,11 @@
     {% if let Some(journey) = active %}
     <p>Your journey: <a href="/journeys/{{ journey.id }}" class="link font-semibold">{{ journey.name }}</a>
       ({{ journey.km() }} km).</p>
+    <div class="flex items-center gap-2 tabular-nums">
+      <progress class="progress progress-primary grow" value="{{ journey.progress() }}" max="1"
+                aria-label="Journey progress"></progress>
+      <span class="text-sm whitespace-nowrap">{{ journey.done_km() }} km · {{ journey.percent() }} %</span>
+    </div>
     {% else %}
     <p>Upload a GPX route to start a journey.</p>
     {% endif %}

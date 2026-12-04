@@ -18,23 +18,56 @@
   {% endif %}
 </div>
 
-<div class="stats stats-horizontal bg-base-100 shadow w-full mb-4">
-  <div class="stat">
-    <div class="stat-title">Distance</div>
-    <div class="stat-value text-2xl">{{ journey.km() }} km</div>
-  </div>
-  <div class="stat">
-    <div class="stat-title">Climbing</div>
-    <div class="stat-value text-2xl">{{ journey.gain() }} m</div>
+<div class="card bg-base-100 shadow mb-4">
+  <div class="card-body p-4 gap-2">
+    <div class="flex items-end gap-3 flex-wrap">
+      <div class="grow">
+        <div class="text-xs opacity-70">Ridden</div>
+        <div class="text-3xl font-bold tabular-nums leading-tight">{{ journey.done_km() }}<span class="text-base font-normal opacity-70"> / {{ journey.km() }} km</span></div>
+      </div>
+      <div class="text-right">
+        <div class="text-3xl font-bold tabular-nums leading-tight">{{ journey.percent() }} %</div>
+        <div class="text-xs opacity-70">
+          {% if journey.complete() %}Complete 🎉{% else %}{{ journey.left_km() }} km to go{% endif %}
+        </div>
+      </div>
+    </div>
+    <progress class="progress progress-primary w-full" value="{{ journey.progress() }}" max="1"
+              aria-label="Journey progress"></progress>
+    <div class="text-sm opacity-70">{{ journey.gain() }} m of climbing in all</div>
   </div>
 </div>
 
-<div id="journey" data-route-url="/api/journeys/{{ journey.id }}/route"
-     class="card bg-base-100 shadow overflow-hidden">
+<div id="journey" data-route-url="/api/journeys/{{ journey.id }}/route" data-done-m="{{ journey.done_m }}"
+     class="card bg-base-100 shadow overflow-hidden mb-4">
   <div data-map class="h-[55vh] min-h-72 w-full z-0"></div>
   <div class="p-3">
     <div data-readout class="text-sm opacity-70 h-5 mb-1">Hover the profile to find a point on the map.</div>
     <canvas data-profile class="w-full h-28 block touch-none"></canvas>
+  </div>
+</div>
+
+<div class="card bg-base-100 shadow">
+  <div class="card-body p-4">
+    <h2 class="card-title text-lg">Rides along it</h2>
+    {% if contributions.is_empty() %}
+    <p class="opacity-70">No ride yet: your rides will draw their stretch of the route here.</p>
+    {% else %}
+    <ul class="list -mx-4" data-contributions>
+      {% for ride in contributions %}
+      <li data-contribution data-start-m="{{ ride.start_m }}" data-end-m="{{ ride.end_m }}" data-url="/rides/{{ ride.id }}">
+        <a href="/rides/{{ ride.id }}" class="list-row items-center hover:bg-base-200 data-[highlight]:bg-base-200">
+          <span data-swatch class="block w-2 self-stretch rounded-full"></span>
+          <div class="list-col-grow">
+            <div class="font-semibold"><time datetime="{{ ride.iso() }}" data-local>{{ ride.when() }}</time></div>
+            <div class="text-sm opacity-70 tabular-nums">{{ ride.span() }}</div>
+          </div>
+          <div class="font-semibold tabular-nums">+{{ ride.km() }} km</div>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

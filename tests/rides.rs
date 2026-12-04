@@ -295,3 +295,80 @@ async fn history_and_ride_page() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_journey_shows_each_rides_contribution() {
+    let state = state().await;
+    let app = hometrainer::app(state.clone());
+    create_user(&state, "alice", "velo-velo").await;
+    let cookie = login(&app, "alice", "velo-velo").await;
+    let journey = upload_climb(&app, &cookie, "Col du Test").await;
+
+    let before = get(&app, &format!("/journeys/{journey}"), Some(&cookie)).await;
+    assert!(before.body.contains("No ride yet"));
+    assert!(before.body.contains(r#"data-done-m="0""#));
+    assert!(before.body.contains("0.0 %"));
+
+    upload_ride(
+        &app,
+        &cookie,
+        &ride_json(RIDE_1, Some(journey), 600, 200, 600.0),
+    )
+    .await;
+    upload_ride(
+        &app,
+        &cookie,
+        &ride_json(RIDE_2, Some(journey), 60, 200, 150.0),
+    )
+    .await;
+    // A ride without a journey doesn't show up.
+    upload_ride(
+        &app,
+        &cookie,
+        &ride_json("8b3f4c5d-6e7f-4081-9c1d-2e3f4a5b6c7d", None, 60, 200, 300.0),
+    )
+    .await;
+
+    let page = get(&app, &format!("/journeys/{journey}"), Some(&cookie)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(r#"data-done-m="750""#));
+    assert!(page.body.contains("0.8<span"), "750 m ridden");
+    assert!(page.body.contains("74.9 %"));
+    assert!(page.body.contains("0.3 km to go"));
+    let first = page
+        .body
+        .find(&format!(r#"data-url="/rides/{RIDE_1}""#))
+        .unwrap();
+    let second = page
+        .body
+        .find(&format!(r#"data-url="/rides/{RIDE_2}""#))
+        .unwrap();
+    assert!(first < second, "in route order");
+    assert!(page.body.contains(r#"data-start-m="0" data-end-m="600""#));
+    assert!(page.body.contains(r#"data-start-m="600" data-end-m="750""#));
+    assert!(page.body.contains("+0.6 km"));
+    assert!(page.body.contains("0.6 → 0.8 km"));
+    assert_eq!(page.body.matches("data-contribution ").count(), 2);
+
+    let list = get(&app, "/journeys", Some(&cookie)).await;
+    assert!(list.body.contains("74.9 % ridden"));
+    let home = get(&app, "/", Some(&cookie)).await;
+    assert!(home.body.contains("0.8 km · 74.9 %"));
+
+    // Finishing the journey.
+    upload_ride(
+        &app,
+        &cookie,
+        &ride_json(
+            "9c4a5d6e-7f80-4192-ad2e-3f4a5b6c7d8e",
+            Some(journey),
+            120,
+            200,
+            1000.0,
+        ),
+    )
+    .await;
+    let done = get(&app, &format!("/journeys/{journey}"), Some(&cookie)).await;
+    assert!(done.body.contains("100.0 %"));
+    assert!(done.body.contains("Complete"));
+}

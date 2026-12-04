@@ -13,7 +13,9 @@
   <li class="list-row items-center">
     <div class="list-col-grow">
       <a href="/journeys/{{ journey.id }}" class="link link-hover font-semibold">{{ journey.name }}</a>
-      <div class="text-sm opacity-70">{{ journey.km() }} km · {{ journey.gain() }} m climbing</div>
+      <div class="text-sm opacity-70">{{ journey.km() }} km · {{ journey.gain() }} m climbing · {{ journey.percent() }} % ridden</div>
+      <progress class="progress progress-primary w-full h-1.5" value="{{ journey.progress() }}" max="1"
+                aria-label="Progress"></progress>
     </div>
     {% if journey.active %}
     <span class="badge badge-primary">Active</span>

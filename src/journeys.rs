@@ -11,6 +11,7 @@ use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::AppState;
 use crate::auth::CurrentUser;
+use crate::format;
 use crate::render::{internal_error, render, render_status};
 use crate::route::{self, Route};
 
@@ -33,13 +34,15 @@ pub fn router() -> Router<AppState> {
         .route("/api/journeys/{id}/route", get(route_json))
 }
 
-/// A journey as listed for its member.
+/// A journey as listed for its member, with how far they have ridden along it.
 pub struct JourneySummary {
     pub id: i64,
     pub name: String,
     pub total_m: f64,
     pub elevation_gain_m: f64,
     pub active: bool,
+    /// What the member's rides covered, capped at `total_m`.
+    pub done_m: f64,
 }
 
 impl JourneySummary {
@@ -50,28 +53,65 @@ impl JourneySummary {
     pub fn gain(&self) -> String {
         format!("{:.0}", self.elevation_gain_m)
     }
+
+    pub fn done_km(&self) -> String {
+        format!("{:.1}", self.done_m / 1000.0)
+    }
+
+    pub fn left_km(&self) -> String {
+        format!("{:.1}", (self.total_m - self.done_m).max(0.0) / 1000.0)
+    }
+
+    /// 0 to 1.
+    pub fn progress(&self) -> f64 {
+        if self.total_m > 0.0 {
+            (self.done_m / self.total_m).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// `42.3`, without the `%`.
+    pub fn percent(&self) -> String {
+        format!("{:.1}", self.progress() * 100.0)
+    }
+
+    pub fn complete(&self) -> bool {
+        self.total_m - self.done_m < 0.5
+    }
 }
 
-type SummaryRow = (i64, String, f64, f64, String);
+type SummaryRow = (i64, String, f64, f64, String, f64);
 
-fn summary((id, name, total_m, elevation_gain_m, status): SummaryRow) -> JourneySummary {
+fn summary((id, name, total_m, elevation_gain_m, status, done_m): SummaryRow) -> JourneySummary {
     JourneySummary {
         id,
         name,
         total_m,
         elevation_gain_m,
         active: status == "active",
+        done_m: done_m.min(total_m),
     }
+}
+
+/// Columns of a [`SummaryRow`], for `journeys j JOIN journey_members m`.
+macro_rules! summary_columns {
+    () => {
+        "j.id, j.name, j.total_m, j.elevation_gain_m, m.status,
+         (SELECT COALESCE(SUM(r.end_m - r.start_m), 0.0) FROM rides r
+          WHERE r.journey_id = j.id AND r.user_id = m.user_id)"
+    };
 }
 
 /// The user's journeys, the active one first, then the newest.
 pub async fn user_journeys(db: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<JourneySummary>> {
-    let rows: Vec<SummaryRow> = sqlx::query_as(
-        "SELECT j.id, j.name, j.total_m, j.elevation_gain_m, m.status
-         FROM journeys j JOIN journey_members m ON m.journey_id = j.id
+    let rows: Vec<SummaryRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        summary_columns!(),
+        " FROM journeys j JOIN journey_members m ON m.journey_id = j.id
          WHERE m.user_id = ?
          ORDER BY m.status = 'active' DESC, j.created_at DESC, j.id DESC",
-    )
+    ))
     .bind(user_id)
     .fetch_all(db)
     .await?;
@@ -84,11 +124,12 @@ pub async fn user_journey(
     user_id: i64,
     journey_id: i64,
 ) -> sqlx::Result<Option<JourneySummary>> {
-    let row: Option<SummaryRow> = sqlx::query_as(
-        "SELECT j.id, j.name, j.total_m, j.elevation_gain_m, m.status
-         FROM journeys j JOIN journey_members m ON m.journey_id = j.id
+    let row: Option<SummaryRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        summary_columns!(),
+        " FROM journeys j JOIN journey_members m ON m.journey_id = j.id
          WHERE m.user_id = ? AND j.id = ?",
-    )
+    ))
     .bind(user_id)
     .bind(journey_id)
     .fetch_optional(db)
@@ -110,6 +151,57 @@ struct ListPage {
 struct JourneyPage {
     user: CurrentUser,
     journey: JourneySummary,
+    /// The user's rides along it, in route order.
+    contributions: Vec<Contribution>,
+}
+
+/// The stretch of a journey one ride covered.
+#[derive(sqlx::FromRow)]
+pub struct Contribution {
+    pub id: String,
+    pub started_at: i64,
+    pub start_m: f64,
+    pub end_m: f64,
+}
+
+impl Contribution {
+    pub fn iso(&self) -> String {
+        format::iso_utc(self.started_at)
+    }
+
+    pub fn when(&self) -> String {
+        format::datetime_utc(self.started_at)
+    }
+
+    pub fn km(&self) -> String {
+        format!("{:.1}", (self.end_m - self.start_m) / 1000.0)
+    }
+
+    /// `12.3 → 45.6 km`.
+    pub fn span(&self) -> String {
+        format!(
+            "{:.1} → {:.1} km",
+            self.start_m / 1000.0,
+            self.end_m / 1000.0
+        )
+    }
+}
+
+/// The user's rides that moved them along a journey, in route order.
+pub async fn contributions(
+    db: &SqlitePool,
+    user_id: i64,
+    journey_id: i64,
+) -> sqlx::Result<Vec<Contribution>> {
+    sqlx::query_as(
+        "SELECT id, started_at, start_m, end_m FROM rides
+         WHERE journey_id = ? AND user_id = ? AND end_m > start_m
+         ORDER BY start_m, started_at",
+    )
+    .bind(journey_id)
+    .bind(user_id)
+    .fetch_all(db)
+    .await
 }
 
 async fn list_page(State(state): State<AppState>, user: CurrentUser) -> Response {
@@ -133,9 +225,17 @@ async fn journey_page(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> Response {
-    match user_journey(&state.db, user.id, id).await {
-        Ok(Some(journey)) => render(&JourneyPage { user, journey }),
-        Ok(None) => not_found(),
+    let journey = match user_journey(&state.db, user.id, id).await {
+        Ok(Some(journey)) => journey,
+        Ok(None) => return not_found(),
+        Err(err) => return internal_error(err),
+    };
+    match contributions(&state.db, user.id, id).await {
+        Ok(contributions) => render(&JourneyPage {
+            user,
+            journey,
+            contributions,
+        }),
         Err(err) => internal_error(err),
     }
 }
