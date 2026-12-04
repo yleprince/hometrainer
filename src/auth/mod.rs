@@ -18,7 +18,8 @@ use crate::AppState;
 use crate::render::internal_error;
 
 /// The logged-in user. Use it as a handler argument to require a login: without a valid
-/// session the request is redirected to `/login` (htmx requests get an `HX-Redirect`).
+/// session the request is redirected to `/login` (htmx requests get an `HX-Redirect`, and
+/// `/api/` requests a bare 401, since `fetch` would follow a redirect to the login page).
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub id: i64,
@@ -32,6 +33,9 @@ impl FromRequestParts<AppState> for CurrentUser {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
         match session::user_from_headers(&state.db, &parts.headers).await {
             Ok(Some(user)) => Ok(user),
+            Ok(None) if parts.uri.path().starts_with("/api/") => {
+                Err((StatusCode::UNAUTHORIZED, "login required").into_response())
+            }
             Ok(None) if parts.headers.contains_key("hx-request") => {
                 let mut response = StatusCode::UNAUTHORIZED.into_response();
                 response

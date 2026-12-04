@@ -194,13 +194,18 @@ async fn bad_uploads_are_explained() {
 #[tokio::test]
 async fn journeys_need_a_login() {
     let app = app().await;
-    for uri in ["/journeys", "/journeys/1", "/api/journeys/1/route"] {
+    for uri in ["/journeys", "/journeys/1"] {
         assert_eq!(
             get(&app, uri, None).await.status,
             StatusCode::SEE_OTHER,
             "{uri}"
         );
     }
+    // fetch() would follow a redirect to the login page: the API answers 401.
+    assert_eq!(
+        get(&app, "/api/journeys/1/route", None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     let upload = post_multipart(
         &app,
         "/journeys",

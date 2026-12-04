@@ -160,3 +160,56 @@ pub async fn upload_climb(app: &Router, cookie: &str, name: &str) -> i64 {
         .parse()
         .unwrap()
 }
+
+/// POSTs a JSON body.
+pub async fn post_json(
+    app: &Router,
+    uri: &str,
+    json: &serde_json::Value,
+    cookie: Option<&str>,
+) -> TestResponse {
+    let mut request = Request::post(uri).header(header::CONTENT_TYPE, "application/json");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    send(app, request.body(Body::from(json.to_string())).unwrap()).await
+}
+
+/// A ride upload: `seconds` samples at `watts` and 90 rpm, covering `distance_m` evenly.
+pub fn ride_json(
+    id: &str,
+    journey_id: Option<i64>,
+    seconds: i64,
+    watts: i64,
+    distance_m: f64,
+) -> serde_json::Value {
+    let samples: Vec<serde_json::Value> = (1..=seconds)
+        .map(|t| {
+            let dist = distance_m * t as f64 / seconds as f64;
+            serde_json::json!([t, watts, 90.0, 25.0, (dist * 10.0).round() / 10.0, 5.0])
+        })
+        .collect();
+    serde_json::json!({
+        "id": id,
+        "kind": "sim",
+        "journey_id": journey_id,
+        "started_at": 1_790_000_000,
+        "samples": samples,
+    })
+}
+
+/// Uploads a ride and returns the response's JSON.
+pub async fn upload_ride(
+    app: &Router,
+    cookie: &str,
+    ride: &serde_json::Value,
+) -> serde_json::Value {
+    let response = post_json(app, "/api/rides", ride, Some(cookie)).await;
+    assert!(
+        response.status.is_success(),
+        "{} {}",
+        response.status,
+        response.body
+    );
+    serde_json::from_str(&response.body).unwrap()
+}

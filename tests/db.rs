@@ -36,6 +36,8 @@ async fn file_database_is_created_in_wal_mode_with_foreign_keys() {
             "journey_members",
             "journey_points",
             "journeys",
+            "ride_samples",
+            "rides",
             "sessions",
             "users"
         ]

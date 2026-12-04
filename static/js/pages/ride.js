@@ -1,7 +1,8 @@
 // Ride screen: the trainer's power moves the rider's avatar along their journey, and
 // the route's grade (× their trainer difficulty) goes back to the trainer in SIM mode.
 // Every second of riding is recorded on the device (recorder.js); an unfinished ride is
-// offered again after a reload.
+// offered again after a reload. A finished ride is uploaded, or kept on the device and
+// uploaded the next time this page opens.
 import { COLORS, addEndpoints, createMap, latLngs } from "../map.js";
 import { ElevationProfile } from "../journey/profile.js";
 import { FtmsTrainer } from "../ble/ftms.js";
@@ -12,6 +13,7 @@ import { RideRecorder } from "../ride/recorder.js";
 import { MAX_TICK_S, RideSession } from "../ride/session.js";
 import { GradeSender, trainerGrade } from "../ride/sim.js";
 import { deviceStore } from "../ride/store.js";
+import { uploadPending, uploadRide } from "../ride/upload.js";
 
 const TICK_MS = 1000;
 /** Trainer data older than this counts as no power. */
@@ -31,6 +33,7 @@ const pauseBtn = $("[data-pause]");
 const resumeBtn = $("[data-resume]");
 const finishBtn = $("[data-finish]");
 const againLink = $("[data-again]");
+const retryBtn = $("[data-retry]");
 const userId = Number(root.dataset.userId);
 
 const difficulty = parseFloat(root.dataset.difficulty);
@@ -224,18 +227,36 @@ async function finishRide() {
   updateControls();
   wakeLock.release();
   trainer.disconnect();
-  const covered = session.positionM - session.startM;
-  const time = formatTime(session.movingS);
+  let ride;
   try {
-    const ride = await recorder.finish();
-    if (ride) {
-      setMessage(`Ride saved on this device: ${(covered / 1000).toFixed(1)} km in ${time}.`, "ok");
-    } else {
-      setMessage("Too short to keep: the ride was discarded.");
-    }
+    ride = await recorder.finish();
   } catch (err) {
     console.error("[ride] cannot finish:", err);
     setMessage("The ride could not be saved: " + err.message, "error");
+    return;
+  }
+  if (ride) await upload(ride);
+  else setMessage("Too short to keep: the ride was discarded.");
+}
+
+/** Uploads the finished ride; on failure it stays on the device. */
+async function upload(ride) {
+  show(retryBtn, false);
+  setMessage("Uploading the ride…");
+  try {
+    const saved = await uploadRide(recorder, ride);
+    const km = (saved.distance_m / 1000).toFixed(1);
+    setMessage(`Ride saved: ${km} km in ${formatTime(ride.movingS)}.`, "ok");
+  } catch (err) {
+    setMessage(
+      "The ride is saved on this device but the upload failed (" + err.message + "). " +
+        (err.retry ? "It will be sent the next time you open this page." : ""),
+      "error",
+    );
+    if (err.retry) {
+      show(retryBtn, true);
+      retryBtn.onclick = () => upload(ride);
+    }
   }
 }
 
@@ -351,7 +372,20 @@ async function findUnfinishedRide() {
   return null;
 }
 
+/** Sends rides left on the device by earlier sessions. */
+async function uploadEarlierRides() {
+  try {
+    const { uploaded } = await uploadPending(recorder, userId);
+    return uploaded.length;
+  } catch (err) {
+    console.error("[ride] cannot read rides waiting for upload:", err);
+    return 0;
+  }
+}
+
 async function start() {
+  // First, so the next ride starts where the earlier ones ended.
+  const uploaded = await uploadEarlierRides();
   const unfinished = await findUnfinishedRide();
   if (unfinished) {
     picker.value = String(unfinished.journeyId);
@@ -366,6 +400,9 @@ async function start() {
     );
   } else {
     await loadJourney(picker.value);
+    if (uploaded > 0) {
+      setMessage(uploaded === 1 ? "An earlier ride was uploaded." : `${uploaded} earlier rides were uploaded.`, "ok");
+    }
   }
   updateControls();
 }

@@ -86,7 +86,7 @@ async fn a_missing_weight_is_left_to_the_page() {
 }
 
 #[tokio::test]
-async fn rides_start_at_the_beginning_for_now() {
+async fn the_position_api_is_per_user() {
     let state = state().await;
     let app = hometrainer::app(state.clone());
     create_user(&state, "alice", "velo-velo").await;
@@ -107,6 +107,6 @@ async fn rides_start_at_the_beginning_for_now() {
         get(&app, &uri, Some(&bob)).await.status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(get(&app, &uri, None).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(get(&app, &uri, None).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(get(&app, "/ride", None).await.status, StatusCode::SEE_OTHER);
 }

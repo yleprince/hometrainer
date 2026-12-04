@@ -11,6 +11,7 @@ use crate::AppState;
 use crate::auth::CurrentUser;
 use crate::journeys::{JourneySummary, user_journey, user_journeys};
 use crate::render::{internal_error, render};
+use crate::rides::journey_progress_m;
 use crate::settings::load_profile;
 
 pub fn router() -> Router<AppState> {
@@ -82,8 +83,7 @@ async fn ride_page(
 struct Position {
     journey_id: i64,
     total_m: f64,
-    /// Metres from the start. Rides aren't recorded yet, so every ride starts at 0; ride
-    /// uploads will add up here.
+    /// Metres from the start: what the user's uploaded rides covered.
     position_m: f64,
 }
 
@@ -92,14 +92,18 @@ async fn position_json(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> Response {
-    match user_journey(&state.db, user.id, id).await {
-        Ok(Some(journey)) => Json(Position {
+    let journey = match user_journey(&state.db, user.id, id).await {
+        Ok(Some(journey)) => journey,
+        Ok(None) => return (StatusCode::NOT_FOUND, "journey not found").into_response(),
+        Err(err) => return internal_error(err),
+    };
+    match journey_progress_m(&state.db, user.id, id).await {
+        Ok(done) => Json(Position {
             journey_id: id,
             total_m: journey.total_m,
-            position_m: 0.0,
+            position_m: done.min(journey.total_m),
         })
         .into_response(),
-        Ok(None) => (StatusCode::NOT_FOUND, "journey not found").into_response(),
         Err(err) => internal_error(err),
     }
 }

@@ -4,7 +4,8 @@
 //
 // A ride: { id, userId, journeyId, kind, startedAt (ms), startM, status, elapsedS,
 //           positionM, movingS, updatedAt, finishedAt? }
-//   status: "recording" (unfinished, can be resumed) → "finished" (waiting for upload).
+//   status: "recording" (unfinished, can be resumed) → "finished" (waiting for upload),
+//   or "rejected" (the server refused it: kept, not sent again).
 // A sample: { rideId, t, power, cadence, speed_kmh, dist_m, grade }
 //   t: seconds of riding since the start (1, 2, …); dist_m: metres covered in this ride.
 
@@ -132,6 +133,11 @@ export class RideRecorder {
     const { id } = this.ride;
     this.ride = null;
     await this.store.deleteRide(id);
+  }
+
+  /** Keeps a ride the server refused on the device, without sending it again. */
+  reject(ride, error) {
+    return this.store.putRide({ ...ride, status: "rejected", error });
   }
 
   samples(rideId) {
