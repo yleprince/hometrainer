@@ -8,6 +8,7 @@
   {#- htmx swaps 422 (a form shown back with its errors) like a success. -#}
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"422","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
   <script src="/static/vendor/htmx.min.js" defer></script>
+  <script type="module" src="/static/js/local-time.js"></script>
   {% block head %}{% endblock %}
 </head>
 <body class="min-h-dvh bg-base-200 text-base-content">

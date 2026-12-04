@@ -3,6 +3,7 @@
 pub mod auth;
 pub mod config;
 pub mod db;
+mod format;
 pub mod journeys;
 mod pages;
 mod render;

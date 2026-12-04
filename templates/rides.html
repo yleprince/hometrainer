@@ -1,0 +1,35 @@
+{% extends "app.html" %}
+
+{% block title %}Rides · Hometrainer{% endblock %}
+
+{% block content %}
+<h1 class="text-2xl font-bold mb-4">Rides</h1>
+
+{% if rides.is_empty() %}
+<div class="card bg-base-100 shadow">
+  <div class="card-body">
+    <p>No ride yet. Your rides show up here once you finish them.</p>
+    <div class="card-actions justify-end"><a href="/ride" class="btn btn-sm btn-primary">Ride</a></div>
+  </div>
+</div>
+{% else %}
+<ul class="list bg-base-100 rounded-box shadow">
+  {% for ride in rides %}
+  <li>
+    <a href="/rides/{{ ride.id }}" class="list-row items-center hover:bg-base-200">
+      <div class="list-col-grow min-w-0">
+        <div class="font-semibold truncate">
+          {% if let Some(name) = ride.journey_name %}{{ name }}{% else %}{{ ride.mode() }}{% endif %}
+        </div>
+        <div class="text-sm opacity-70"><time datetime="{{ ride.iso() }}" data-local>{{ ride.when() }}</time></div>
+      </div>
+      <div class="text-right tabular-nums">
+        <div class="font-semibold">{{ ride.km() }} km</div>
+        <div class="text-sm opacity-70">{{ ride.time() }} · {{ ride.avg_power() }} W</div>
+      </div>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

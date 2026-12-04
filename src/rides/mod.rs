@@ -1,10 +1,12 @@
-//! Recorded rides: the upload API and the journey progress they add up to.
+//! Recorded rides: the upload API, the history and ride pages, and the journey progress
+//! they add up to.
 
+pub mod pages;
 pub mod stats;
 mod upload;
 
 use axum::extract::DefaultBodyLimit;
-use axum::{Router, routing::post};
+use axum::{Router, routing::get, routing::post};
 use sqlx::{Executor, Sqlite};
 
 use crate::AppState;
@@ -13,10 +15,14 @@ use crate::AppState;
 pub const MAX_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/rides",
-        post(upload::upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
-    )
+    Router::new()
+        .route(
+            "/api/rides",
+            post(upload::upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route("/rides", get(pages::list_page))
+        .route("/rides/{id}", get(pages::ride_page))
+        .route("/api/rides/{id}/samples", get(pages::samples_json))
 }
 
 /// How far the user has ridden along a journey: the sum of their rides' contributions.

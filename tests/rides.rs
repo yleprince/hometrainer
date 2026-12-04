@@ -203,3 +203,95 @@ async fn bad_uploads_are_refused() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[tokio::test]
+async fn history_and_ride_page() {
+    let state = state().await;
+    let app = hometrainer::app(state.clone());
+    create_user(&state, "alice", "velo-velo").await;
+    create_user(&state, "bob", "velo-velo").await;
+    let alice = login(&app, "alice", "velo-velo").await;
+    let bob = login(&app, "bob", "velo-velo").await;
+
+    let empty = get(&app, "/rides", Some(&alice)).await;
+    assert_eq!(empty.status, StatusCode::OK);
+    assert!(empty.body.contains("No ride yet"));
+
+    let journey = upload_climb(&app, &alice, "Col du Test").await;
+    upload_ride(
+        &app,
+        &alice,
+        &ride_json(RIDE_1, Some(journey), 600, 200, 600.0),
+    )
+    .await;
+    upload_ride(&app, &alice, &ride_json(RIDE_2, None, 90, 150, 500.0)).await;
+
+    let list = get(&app, "/rides", Some(&alice)).await;
+    assert!(list.body.contains(&format!(r#"href="/rides/{RIDE_1}""#)));
+    assert!(list.body.contains(&format!(r#"href="/rides/{RIDE_2}""#)));
+    assert!(list.body.contains("Col du Test"));
+    assert!(
+        list.body.contains("Journey ride"),
+        "a ride without a journey"
+    );
+    assert!(list.body.contains(
+        r#"<time datetime="2026-09-21T14:13:20Z" data-local>2026-09-21 14:13 UTC</time>"#
+    ));
+    assert!(list.body.contains("0.6 km"));
+    assert!(list.body.contains("10:00 · 200 W"));
+
+    let page = get(&app, &format!("/rides/{RIDE_1}"), Some(&alice)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(&format!(
+        r#"data-samples-url="/api/rides/{RIDE_1}/samples""#
+    )));
+    assert!(page.body.contains(&format!(
+        r#"data-route-url="/api/journeys/{journey}/route" data-start-m="0" data-end-m="600""#
+    )));
+    assert!(page.body.contains("0.0 → 0.6 km"));
+    assert!(page.body.contains(r#"src="/static/vendor/echarts.min.js""#));
+    assert!(page.body.contains("Normalized power"));
+    assert!(page.body.contains("TSS –"), "no FTP, no TSS");
+    let other = get(&app, &format!("/rides/{RIDE_2}"), Some(&alice)).await;
+    assert!(!other.body.contains("data-route-url"), "no journey, no map");
+
+    let samples = get(&app, &format!("/api/rides/{RIDE_1}/samples"), Some(&alice)).await;
+    assert_eq!(samples.status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_str(&samples.body).unwrap();
+    assert_eq!(json["t"].as_array().unwrap().len(), 600);
+    assert_eq!(json["t"][0], 1);
+    assert_eq!(json["power"][0], 200);
+    assert_eq!(json["cadence"][0], 90.0);
+    assert_eq!(json["speed_kmh"][0], 25.0);
+    assert_eq!(json["dist_m"][599], 600.0);
+
+    // Someone else's ride doesn't exist for bob.
+    assert_eq!(
+        get(&app, &format!("/rides/{RIDE_1}"), Some(&bob))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&app, &format!("/api/rides/{RIDE_1}/samples"), Some(&bob))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&app, "/rides", None).await.status,
+        StatusCode::SEE_OTHER
+    );
+    for asset in [
+        "/static/vendor/echarts.min.js",
+        "/static/js/pages/ride-detail.js",
+        "/static/js/local-time.js",
+        "/static/js/format.js",
+    ] {
+        assert_eq!(
+            get(&app, asset, None).await.status,
+            StatusCode::OK,
+            "{asset}"
+        );
+    }
+}

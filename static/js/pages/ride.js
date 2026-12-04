@@ -3,6 +3,7 @@
 // Every second of riding is recorded on the device (recorder.js); an unfinished ride is
 // offered again after a reload. A finished ride is uploaded, or kept on the device and
 // uploaded the next time this page opens.
+import { formatClock } from "../format.js";
 import { COLORS, addEndpoints, createMap, latLngs } from "../map.js";
 import { ElevationProfile } from "../journey/profile.js";
 import { FtmsTrainer } from "../ble/ftms.js";
@@ -34,6 +35,7 @@ const resumeBtn = $("[data-resume]");
 const finishBtn = $("[data-finish]");
 const againLink = $("[data-again]");
 const retryBtn = $("[data-retry]");
+const viewLink = $("[data-view]");
 const userId = Number(root.dataset.userId);
 
 const difficulty = parseFloat(root.dataset.difficulty);
@@ -76,13 +78,6 @@ function setMessage(text, kind = "") {
   el.classList.toggle("text-success", kind === "ok");
 }
 
-function formatTime(seconds) {
-  const s = Math.floor(seconds);
-  const pad = (n) => String(n).padStart(2, "0");
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
-}
 
 // ---- Journey -----------------------------------------------------------------------
 
@@ -150,7 +145,7 @@ function render(state) {
   $("[data-km]").textContent =
     (state.positionM / 1000).toFixed(1) + " / " + (route.totalM / 1000).toFixed(1) + " km";
   $("[data-progress]").value = state.progress;
-  $("[data-time]").textContent = formatTime(state.movingS);
+  $("[data-time]").textContent = formatClock(state.movingS);
 
   avatar.setLatLng([state.lat, state.lon]);
   doneLine.setLatLngs(route.latLngsBetween(session.startM, state.positionM));
@@ -246,7 +241,9 @@ async function upload(ride) {
   try {
     const saved = await uploadRide(recorder, ride);
     const km = (saved.distance_m / 1000).toFixed(1);
-    setMessage(`Ride saved: ${km} km in ${formatTime(ride.movingS)}.`, "ok");
+    setMessage(`Ride saved: ${km} km in ${formatClock(ride.movingS)}.`, "ok");
+    viewLink.href = saved.url;
+    show(viewLink, true);
   } catch (err) {
     setMessage(
       "The ride is saved on this device but the upload failed (" + err.message + "). " +
@@ -395,7 +392,7 @@ async function start() {
     resumeOnConnect = true;
     const km = ((unfinished.positionM - unfinished.startM) / 1000).toFixed(1);
     setMessage(
-      `Unfinished ride recovered (${km} km, ${formatTime(unfinished.movingS)}). ` +
+      `Unfinished ride recovered (${km} km, ${formatClock(unfinished.movingS)}). ` +
         "Connect the trainer to carry on, or Finish it.",
     );
   } else {
