@@ -37,11 +37,11 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=builder /hometrainer /usr/local/bin/hometrainer
 COPY --from=css /src/static static
-ENV BIND=0.0.0.0:8080 \
+ENV BIND=0.0.0.0:8005 \
     DATABASE_URL=sqlite:///data/hometrainer.db
 # Non-root; docker-compose.yml can override the uid/gid to match the ./data owner.
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 8005
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+    CMD curl -fsS http://127.0.0.1:8005/healthz || exit 1
 CMD ["hometrainer"]

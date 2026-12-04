@@ -18,7 +18,7 @@ css: tools
 css-watch: tools
     {{tailwind}} --input styles/app.css --output static/css/app.css --watch
 
-# Build the stylesheet, then run the server on http://localhost:8080.
+# Build the stylesheet, then run the server on http://localhost:8005.
 dev: css
     cargo run
 

@@ -26,7 +26,7 @@ Status: draft from the brainstorm of 2026-12-03. Replaces the "LAN only / single
 ## 2. Architecture
 
 ```
-Android / laptop browser ──HTTPS──► NPM (other host) ──HTTP──► ubuntu:8080 ─► app (axum)
+Android / laptop browser ──HTTPS──► NPM (other host) ──HTTP──► ubuntu:8005 ─► app (axum)
    │ Web Bluetooth                                                             │
    └─ D500 (FTMS)                                                    SQLite (volume ./data)
                                                                      backup container ─► ./backups
@@ -51,9 +51,9 @@ Android / laptop browser ──HTTPS──► NPM (other host) ──HTTP──�
 - PWA manifest so it installs on the phone's home screen.
 
 ### Deployment (`docker-compose.yml`)
-- `app`: multi-stage build (rust builder → tailwind CLI → `debian:stable-slim` runtime), `ports: "8080:8080"`, volume `./data:/data`.
+- `app`: multi-stage build (rust builder → tailwind CLI → `debian:stable-slim` runtime), `ports: "8005:8005"`, volume `./data:/data`.
 - `backup`: tiny image with `sqlite3` + cron, nightly `.backup` into `./backups`, keeps the last 14.
-- NPM (other host): proxy host → `http://<server-ip>:8080`, websockets on, and in *Advanced* add `proxy_buffering off;` so SSE isn't buffered.
+- NPM (other host): proxy host → `http://<server-ip>:8005`, websockets on, and in *Advanced* add `proxy_buffering off;` so SSE isn't buffered.
 - Bootstrap: on first start, if no users exist, the app prints a one-time **admin invite link** to the logs.
 - Login rate limiting (the server is public).
 

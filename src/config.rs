@@ -3,9 +3,9 @@
 use std::fmt;
 use std::net::SocketAddr;
 
-pub const DEFAULT_BIND: &str = "0.0.0.0:8080";
+pub const DEFAULT_BIND: &str = "0.0.0.0:8005";
 pub const DEFAULT_DATABASE_URL: &str = "sqlite://data/hometrainer.db";
-pub const DEFAULT_BASE_URL: &str = "http://localhost:8080";
+pub const DEFAULT_BASE_URL: &str = "http://localhost:8005";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -27,7 +27,7 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidBind(v) => {
-                write!(f, "BIND must be an address like 0.0.0.0:8080, got {v:?}")
+                write!(f, "BIND must be an address like 0.0.0.0:8005, got {v:?}")
             }
             Self::InvalidBaseUrl(v) => {
                 write!(f, "BASE_URL must start with http:// or https://, got {v:?}")
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn defaults_when_nothing_is_set() {
         let c = config(&[]).unwrap();
-        assert_eq!(c.bind, "0.0.0.0:8080".parse().unwrap());
+        assert_eq!(c.bind, "0.0.0.0:8005".parse().unwrap());
         assert_eq!(c.database_url, DEFAULT_DATABASE_URL);
         assert_eq!(c.base_url, DEFAULT_BASE_URL);
     }
@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn blank_values_fall_back_to_defaults() {
         let c = config(&[("BIND", "  "), ("BASE_URL", "")]).unwrap();
-        assert_eq!(c.bind, "0.0.0.0:8080".parse().unwrap());
+        assert_eq!(c.bind, "0.0.0.0:8005".parse().unwrap());
         assert_eq!(c.base_url, DEFAULT_BASE_URL);
     }
 
@@ -124,8 +124,8 @@ mod tests {
     #[test]
     fn rejects_bad_bind() {
         assert_eq!(
-            config(&[("BIND", "8080")]),
-            Err(ConfigError::InvalidBind("8080".into()))
+            config(&[("BIND", "8005")]),
+            Err(ConfigError::InvalidBind("8005".into()))
         );
     }
 
