@@ -63,3 +63,45 @@ async fn trainer_check_page_loads_the_ble_module() {
         StatusCode::SEE_OTHER
     );
 }
+
+#[tokio::test]
+async fn the_app_is_installable() {
+    let app = common::app().await;
+    let login = common::get(&app, "/login", None).await;
+    assert!(
+        login
+            .body
+            .contains(r#"<link rel="manifest" href="/static/manifest.webmanifest">"#)
+    );
+    assert!(login.body.contains(r#"name="theme-color""#));
+
+    let manifest = common::get(&app, "/static/manifest.webmanifest", None).await;
+    assert_eq!(manifest.status, StatusCode::OK);
+    assert_eq!(
+        manifest.headers[header::CONTENT_TYPE],
+        "application/manifest+json"
+    );
+    let json: serde_json::Value = serde_json::from_str(&manifest.body).unwrap();
+    assert_eq!(json["start_url"], "/");
+    assert_eq!(json["scope"], "/");
+    assert_eq!(json["display"], "standalone");
+    let icons = json["icons"].as_array().unwrap();
+    for size in ["192x192", "512x512"] {
+        assert!(
+            icons
+                .iter()
+                .any(|i| i["sizes"] == size && i["purpose"] == "any"),
+            "{size}"
+        );
+    }
+    assert!(icons.iter().any(|i| i["purpose"] == "maskable"));
+    for icon in icons {
+        let src = icon["src"].as_str().unwrap();
+        let response = app
+            .clone()
+            .oneshot(Request::get(src).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{src}");
+    }
+}

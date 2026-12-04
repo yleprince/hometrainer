@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A winding road and the rider's orange dot. -->
+  <rect width="512" height="512" rx="112" fill="#4338ca"/>
+  <path d="M112 392 C 212 392, 176 268, 256 256 S 320 132, 400 128" fill="none"
+        stroke="#ffffff" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="112" cy="392" r="22" fill="#ffffff"/>
+  <circle cx="380" cy="136" r="50" fill="#f97316" stroke="#ffffff" stroke-width="18"/>
+</svg>
