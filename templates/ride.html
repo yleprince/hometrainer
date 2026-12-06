@@ -60,6 +60,14 @@
       </div>
       <canvas data-profile class="w-full h-12 block"></canvas>
       <progress data-progress class="progress progress-primary w-full" value="0" max="1"></progress>
+      {#- Gears: each one adds to the grade the trainer feels (min/max set by ride.js). -#}
+      <div data-gears class="flex items-center gap-2">
+        <button data-gear-down type="button" class="btn btn-sm btn-square" aria-label="Easier gear">−</button>
+        <input data-gear type="range" step="1" value="0" class="range range-xs range-primary grow min-w-0" aria-label="Gear">
+        <button data-gear-up type="button" class="btn btn-sm btn-square" aria-label="Harder gear">+</button>
+        <span class="w-7 text-right font-semibold tabular-nums" data-gear-value>0</span>
+        <button data-auto-shift type="button" class="btn btn-sm" aria-pressed="false" title="Shift by itself to keep the cadence near 70 rpm">Auto 70</button>
+      </div>
       <p data-message class="text-sm empty:hidden"></p>
       <div class="flex gap-2">
         <select data-journey class="select select-sm grow min-w-0" aria-label="Journey">

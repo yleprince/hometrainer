@@ -1,7 +1,7 @@
 # Personal Cycling Training Tool
 
 ## Overview
-A training tool for a Van Rysel D500 smart trainer, growing into a small multi-user, self-hosted app: ride along a virtual journey (e.g. Paris → Brest) on a Leaflet map, structured ERG workouts, ride history and a personal dashboard. Outdoor rides too: the phone streams its GPS live and the real km move the rider along the journey. Browser app only (no native app). Explicitly NOT a Zwift clone — no virtual shifting, no Zwift Click/Cog support.
+A training tool for a Van Rysel D500 smart trainer, growing into a small multi-user, self-hosted app: ride along a virtual journey (e.g. Paris → Brest) on a Leaflet map, structured ERG workouts, ride history and a personal dashboard. Outdoor rides too: the phone streams its GPS live and the real km move the rider along the journey. Browser app only (no native app). Explicitly NOT a Zwift clone — no Zwift Click/Cog support. On-screen "gears" (a grade offset on the SIM grade, plus an auto-shift to 70 rpm) are the only shifting.
 
 **The full product/technical spec lives in [docs/SPEC.md](docs/SPEC.md) — read it before working on v2 features.** This file holds the constraints and current status.
 

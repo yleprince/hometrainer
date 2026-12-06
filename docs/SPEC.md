@@ -108,7 +108,9 @@ P_net = P_rider·η − (Crr·m·g·cosθ + m·g·sinθ + ½·ρ·CdA·v²)·v
 Defaults: η=0.97, Crr=0.004, CdA=0.32 m², ρ=1.2 kg/m³, m = rider + bike weight. θ = **real** smoothed grade at the avatar's position.
 
 **SIM command**: FTMS op `0x11` Set Indoor Bike Simulation Parameters (wind 0.001 m/s, grade 0.01 %, Crr 0.0001, Cw 0.01 kg/m).
-Sent grade = `real_grade × sim_difficulty`, clamped to ±15 %. It's sent only when it changes by ≥0.2 % or every 5 s, through the existing one-command-at-a-time queue.
+Sent grade = `real_grade × sim_difficulty + gear × 0.5 %`, clamped to ±15 %. It's sent only when it changes by ≥0.2 % or every 5 s, through the existing one-command-at-a-time queue.
+
+**Gears** (`ride/gears.js`): an on-screen slider with −/+ buttons, gears −10…+16, each adding 0.5 % to the grade the trainer feels, so it works on the flat too. It changes the resistance only, never the virtual speed, which still comes from power on the real grade. **Auto-shift** keeps the cadence near 70 rpm: it averages 3 s of cadence and, outside 70 ± 4 rpm, shifts 1–3 gears (easier when too slow, harder when too fast), then ignores 1.5 s of readings while the trainer and legs react. Below 30 rpm (coasting, stopped) it holds. A manual shift turns auto-shift off.
 
 **Route processing at GPX upload**: resample to 10 m → smooth elevation (≈100 m moving window) → compute grade → clamp → store `journey_points`. Reject a GPX that has no elevation.
 

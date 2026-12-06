@@ -1,5 +1,6 @@
 // Ride screen: the trainer's power moves the rider's avatar along their journey, and
-// the route's grade (× their trainer difficulty) goes back to the trainer in SIM mode.
+// the route's grade (× their trainer difficulty, plus the gear picked on screen or by
+// auto-shift) goes back to the trainer in SIM mode.
 // Every second of riding is recorded on the device (recorder.js); an unfinished ride is
 // offered again after a reload. A finished ride is uploaded, or kept on the device and
 // uploaded the next time this page opens.
@@ -13,6 +14,7 @@ import { Route } from "../ride/route.js";
 import { RideRecorder } from "../ride/recorder.js";
 import { MAX_TICK_S, RideSession } from "../ride/session.js";
 import { GradeSender, trainerGrade } from "../ride/sim.js";
+import { AutoShift, MAX_GEAR, MIN_GEAR, gearOffsetPercent, shiftGear } from "../ride/gears.js";
 import { deviceStore } from "../ride/store.js";
 import { uploadPending, uploadRide } from "../ride/upload.js";
 
@@ -36,6 +38,10 @@ const finishBtn = $("[data-finish]");
 const againLink = $("[data-again]");
 const retryBtn = $("[data-retry]");
 const viewLink = $("[data-view]");
+const gearInput = $("[data-gear]");
+const gearDownBtn = $("[data-gear-down]");
+const gearUpBtn = $("[data-gear-up]");
+const autoShiftBtn = $("[data-auto-shift]");
 const userId = Number(root.dataset.userId);
 
 const difficulty = parseFloat(root.dataset.difficulty);
@@ -174,6 +180,9 @@ let everConnected = false;
 let lastTick = performance.now();
 let lastData = { powerW: null, cadenceRpm: null, at: -Infinity };
 let gradeInFlight = false;
+let gear = 0;
+let autoShiftOn = false;
+const autoShift = new AutoShift();
 
 const show = (el, visible) => el?.classList.toggle("hidden", !visible);
 
@@ -188,6 +197,42 @@ function updateControls() {
   show(resumeBtn, phase === "paused");
   show(finishBtn, active);
   show(againLink, phase === "done");
+  show($("[data-gears]"), phase !== "done");
+}
+
+// ---- Gears -------------------------------------------------------------------------
+
+/** Shows `next` as the current gear; the next sendGrade() tells the trainer. */
+function setGear(next) {
+  gear = shiftGear(next, 0);
+  gearInput.value = String(gear);
+  $("[data-gear-value]").textContent = (gear > 0 ? "+" : "") + gear;
+  gearDownBtn.disabled = gear <= MIN_GEAR;
+  gearUpBtn.disabled = gear >= MAX_GEAR;
+}
+
+function setAutoShift(on) {
+  autoShiftOn = on;
+  autoShift.reset(performance.now());
+  autoShiftBtn.classList.toggle("btn-primary", on);
+  autoShiftBtn.setAttribute("aria-pressed", String(on));
+}
+
+/** A shift by hand takes over from auto-shift, and reaches the trainer right away. */
+function manualShift(next) {
+  if (autoShiftOn) setAutoShift(false);
+  setGear(next);
+  if (session && phase === "riding") sendGrade(session.snapshot());
+}
+
+if (gearInput) {
+  gearInput.min = String(MIN_GEAR);
+  gearInput.max = String(MAX_GEAR);
+  setGear(0);
+  gearInput.addEventListener("input", () => manualShift(Number(gearInput.value)));
+  gearDownBtn.addEventListener("click", () => manualShift(gear - 1));
+  gearUpBtn.addEventListener("click", () => manualShift(gear + 1));
+  autoShiftBtn.addEventListener("click", () => setAutoShift(!autoShiftOn));
 }
 
 async function startRide() {
@@ -296,7 +341,7 @@ trainer.addEventListener("control", ({ detail }) => {
 
 function sendGrade(state) {
   if (!trainer.controlAcquired || gradeInFlight) return;
-  const grade = state.finished ? 0 : trainerGrade(state.grade, difficulty);
+  const grade = trainerGrade(state.finished ? 0 : state.grade, difficulty, gearOffsetPercent(gear));
   const now = performance.now();
   if (!gradeSender.due(grade, now)) return;
   gradeInFlight = true;
@@ -324,6 +369,10 @@ function tick() {
     state,
   });
   render(state);
+  if (autoShiftOn) {
+    const delta = autoShift.update(fresh ? lastData.cadenceRpm : null, now);
+    if (delta !== 0) setGear(gear + delta);
+  }
   sendGrade(state);
 }
 setInterval(tick, TICK_MS);
