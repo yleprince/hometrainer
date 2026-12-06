@@ -66,7 +66,21 @@ See [SPEC.md §6](SPEC.md#6-avatars). Same rules as Part B: each commit builds, 
 10. `feat(journeys): rider on the progress view`: a static frame at the current position, facing along the route.
 11. `docs: CLAUDE.md status`.
 
+## Part D: v1.6 Outdoor live
+
+See [SPEC.md §7](SPEC.md#7-outdoor-rides-live-gps). Same rules as Part C. Doesn't depend on Part C: without a sprite sheet the rider is the initials dot.
+
+1. `docs: outdoor live spec + commit plan`: `docs/SPEC.md` §7, this part.
+2. `spike: GPS logger`: `prototype/gps.html` logs `watchPosition` fixes (accuracy, Doppler speed, altitude, gaps) with a wake lock, and downloads them as JSON. Ride it once to check: fix rate, accuracy on the road, what happens with the screen locked / the tab switched / no signal, battery use per hour. Record the findings in the spec; the JSON becomes test data for commit 4.
+3. `feat(db): outdoor tables`: migration `0005`: `rides.live`, `ride_track`, `outdoor_state`.
+4. `feat(outdoor): track processing`: `src/outdoor/track.rs`, a pure function (state + batch → new state + deltas): accuracy / time / jump filters, moving detection, haversine distance, gap bridging, smoothed speed, climb with hysteresis. Unit tests, including a replay of the spike's recording.
+5. `feat(api): outdoor live endpoints`: start (idempotent on the UUID, `start_m` from the journey progress), fixes (`seq` dedup, batch cap, per-user rate limit, updates `rides` + `ride_samples`), finish, `GET /api/outdoor/live`; a background task finishes rides idle for 3 h. Indoor upload refuses while an outdoor ride is live.
+6. `feat(outdoor): GPS + offline queue`: `static/js/outdoor/gps.js` (`watchPosition` wrapper) and `queue.js` (IndexedDB queue, ordered sends every 5 s, ack by `seq`, backoff). `node --test` on the queue logic with a fake transport.
+7. `feat(outdoor): ride page`: `/ride/outdoor`: journey picker, start/resume/finish (long press), full-screen journey map with the rider, metric cards, GPS / offline status chip, local estimate while offline, wake lock, pocket mode. Linked from `/ride` and the home page.
+8. `feat(rides): outdoor ride detail`: real track on a second map (owner only), speed chart, *live* badge in the history and on the journey view.
+9. `docs: CLAUDE.md status + README` (nothing to change in NPM: plain HTTPS POSTs).
+
 ## Later (v2 / v3, not broken down yet)
 - **v2 Training:** ERG workouts (builder + library), dashboard charts (heatmap, volume, power curve, CTL/ATL/TSB, zones), FIT/TCX export.
-- **v3 Social:** invites for other users, race and team journeys, journey queue, share links, live tracking (SSE), share image, outdoor FIT/GPX import.
+- **v3 Social:** invites for other users, race and team journeys, journey queue, share links, live tracking (SSE, which also streams live outdoor rides, virtual position only), share image, outdoor FIT/GPX import (skips rides already tracked live).
 - **Later:** BLE heart-rate sensor.
